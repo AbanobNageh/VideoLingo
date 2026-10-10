@@ -232,5 +232,7 @@
     "Fixed voice": "固定音色",
     "Another voice of fish.audio": "fish.audio 上的其他音色",
     "Voice ID or the address of its page": "音色 ID 或音色页面的网址",
-    "Open a voice on fish.audio and copy the address of its page": "在 fish.audio 打开喜欢的音色，复制它页面的网址"
+    "Open a voice on fish.audio and copy the address of its page": "在 fish.audio 打开喜欢的音色，复制它页面的网址",
+    "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.": "故事背景已生成，可以校对。如需修改请编辑 `output/log/story_context.json`，然后点击“继续”开始翻译。",
+    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "修改后的 `output/log/story_context.json` 无法使用，原因见控制台。请修正后再点击“继续”。"
 }

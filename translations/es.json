@@ -232,5 +232,7 @@
     "Fixed voice": "Voz fija",
     "Another voice of fish.audio": "Otra voz de fish.audio",
     "Voice ID or the address of its page": "ID de la voz o la dirección de su página",
-    "Open a voice on fish.audio and copy the address of its page": "Abra una voz en fish.audio y copie la dirección de su página"
+    "Open a voice on fish.audio and copy the address of its page": "Abra una voz en fish.audio y copie la dirección de su página",
+    "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.": "El contexto de la historia está listo para revisar. Edite `output/log/story_context.json` si es necesario y pulse Reanudar para empezar a traducir.",
+    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "No se puede usar `output/log/story_context.json` después de su edición. El motivo aparece en la consola. Corríjalo y pulse Reanudar."
 }

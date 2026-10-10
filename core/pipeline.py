@@ -6,8 +6,8 @@ from pathlib import Path
 
 from core.task_runner import TaskRunner
 from core.utils.config_utils import load_key, load_key_or
-from core.utils.models import (_4_1_TERMINOLOGY, _4_2_TRANSLATION, _5_SPLIT_SUB, _10_DUB_TRUNCATED,
-                               _TEXT_DONE_MARKER, _AUDIO_DONE_MARKER)
+from core.utils.models import (_3_2_SPLIT_BY_MEANING, _4_1_STORY_CONTEXT, _4_1_TERMINOLOGY, _4_2_TRANSLATION,
+                               _5_SPLIT_SUB, _10_DUB_TRUNCATED, _TEXT_DONE_MARKER, _AUDIO_DONE_MARKER)
 
 
 # Labels remain translation keys; only the UI translates them.
@@ -40,6 +40,8 @@ DUBBING_STEPS = [
 # These messages are translation keys as well
 REVIEW_TERMINOLOGY = "Terminology is ready for review. Edit `output/log/terminology.json` if needed, then press Resume to start translating."
 INVALID_TERMINOLOGY = "`output/log/terminology.json` can not be read after your edit. Fix it, then press Resume."
+REVIEW_STORY_CONTEXT = "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating."
+INVALID_STORY_CONTEXT = "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume."
 REVIEW_TRANSLATION = "Translation is ready for review. Edit the `Translation` column of `output/log/translation_results.xlsx` if needed, without changing the `Source` column or the number of rows. Save and close the file, then press Resume."
 INVALID_TRANSLATION = "`output/log/translation_results.xlsx` can not be used after your edit. Keep the rows and the `Source` column as they were, leave no translation empty, and close the file. Then press Resume."
 
@@ -59,20 +61,39 @@ def terminology_error():
     return None
 
 
+def story_context_error():
+    """What is wrong with the edited story context, or None once terminology.json is derived from it again."""
+    from core import story_context
+    from core._4_1_summarize import load_custom_terms
+    try:
+        lines = story_context.read_lines(_3_2_SPLIT_BY_MEANING)
+        bible = story_context.read_bible(_4_1_STORY_CONTEXT, len(lines))
+    except (OSError, ValueError) as e:
+        return str(e)
+    story_context.save_terminology(bible, load_custom_terms()["terms"])
+    return None
+
+
 def review_terminology():
-    """Optional checkpoint `pause_before_translate`: the task waits until the user resumes it."""
+    """Optional checkpoint `pause_before_translate`: the task waits until the user resumes it.
+
+    A video with story context is reviewed through its story_context.json instead of terminology.json.
+    """
     runner = TaskRunner._current
     if runner is None or not load_key("pause_before_translate") or Path(_4_2_TRANSLATION).exists():
         return
-    message = REVIEW_TERMINOLOGY
+    if Path(_4_1_STORY_CONTEXT).exists():
+        path, check, message, invalid = _4_1_STORY_CONTEXT, story_context_error, REVIEW_STORY_CONTEXT, INVALID_STORY_CONTEXT
+    else:
+        path, check, message, invalid = _4_1_TERMINOLOGY, terminology_error, REVIEW_TERMINOLOGY, INVALID_TERMINOLOGY
     while True:
         runner.pause(message)
         TaskRunner.check_cancel()
-        error = terminology_error()
+        error = check()
         if error is None:
             return
-        print(f"⚠️ {_4_1_TERMINOLOGY}: {error}")
-        message = INVALID_TERMINOLOGY
+        print(f"⚠️ {path}: {error}")
+        message = invalid
 
 
 def read_translation():

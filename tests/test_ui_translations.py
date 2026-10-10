@@ -12,8 +12,10 @@ import pytest
 
 import translations.translations as translations
 from core.pipeline import (
+    INVALID_STORY_CONTEXT,
     INVALID_TERMINOLOGY,
     INVALID_TRANSLATION,
+    REVIEW_STORY_CONTEXT,
     REVIEW_TERMINOLOGY,
     REVIEW_TRANSLATION,
     get_steps,
@@ -113,7 +115,8 @@ def _strings_bound_to(path, name):
 
 
 def _pipeline_labels():
-    labels = {REVIEW_TERMINOLOGY, INVALID_TERMINOLOGY, REVIEW_TRANSLATION, INVALID_TRANSLATION}
+    labels = {REVIEW_TERMINOLOGY, INVALID_TERMINOLOGY, REVIEW_TRANSLATION, INVALID_TRANSLATION,
+              REVIEW_STORY_CONTEXT, INVALID_STORY_CONTEXT}
     for stage in ("transcribe", "subtitles", "dubbing", "all"):
         for label, _step in get_steps(stage, dubbing=True):
             labels.add(label)

@@ -375,3 +375,52 @@ def test_an_existing_story_context_is_kept_on_a_retry(monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "ask_gpt", lambda *args, **kwargs: pytest.fail("built again"))
     module.get_summary()
     assert _read("output/log/terminology.json")["theme"] == "Marie runs a bakery."
+
+# ------------------------------------------------------------------
+# Review at the pause
+# ------------------------------------------------------------------
+
+def _wait_for(condition, timeout=3):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_the_pause_reviews_the_story_context_and_derives_terminology_from_the_edit(monkeypatch, tmp_path):
+    from core import pipeline
+    from core.task_runner import TaskRunner
+    import core._4_1_summarize as summarize
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("output/log")
+    Path("output/log/split_by_meaning.txt").write_text("a\nb\nc\nd\n", encoding="utf-8")
+    bible_path = Path("output/log/story_context.json")
+    sc.write_bible(bible_path, make_bible())
+    sc.save_terminology(make_bible(), [])
+    monkeypatch.setattr(pipeline, "load_key", lambda key: {"pause_before_translate": True}[key])
+    monkeypatch.setattr(summarize, "load_custom_terms", lambda: {"terms": []})
+    calls = []
+    runner = TaskRunner()
+    runner.start([("Summarization and multi-step translation", pipeline.review_terminology),
+                  ("after", lambda: calls.append("translated"))])
+    try:
+        assert _wait_for(lambda: runner.state == "paused")
+        assert runner.pause_message == pipeline.REVIEW_STORY_CONTEXT
+        before = Path("output/log/terminology.json").read_text(encoding="utf-8")
+        bible_path.write_text('{"synopsis": "s", "characters": [{"id": "c1"}]}', encoding="utf-8")
+        runner.resume()
+        assert _wait_for(lambda: runner.pause_message == pipeline.INVALID_STORY_CONTEXT)
+        assert runner.state == "paused" and calls == []
+        assert Path("output/log/terminology.json").read_text(encoding="utf-8") == before
+        edited = make_bible()
+        edited["characters"][1].update(name="Bernard", tgt_name="Bernard")
+        sc.write_bible(bible_path, edited)
+        runner.resume()
+    finally:
+        runner.resume()
+        runner._thread.join(3)
+    assert runner.state == "completed" and calls == ["translated"]
+    assert {"src": "Bernard", "tgt": "Bernard", "note": "The landlord"} in _read("output/log/terminology.json")["terms"]

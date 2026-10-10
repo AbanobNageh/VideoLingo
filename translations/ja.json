@@ -232,5 +232,7 @@
     "Fixed voice": "固定の声",
     "Another voice of fish.audio": "fish.audio の別の声",
     "Voice ID or the address of its page": "声の ID、またはそのページのアドレス",
-    "Open a voice on fish.audio and copy the address of its page": "fish.audio で声を開き、そのページのアドレスをコピーしてください"
+    "Open a voice on fish.audio and copy the address of its page": "fish.audio で声を開き、そのページのアドレスをコピーしてください",
+    "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.": "ストーリーの文脈の確認ができます。必要に応じて `output/log/story_context.json` を編集し、「再開」を押して翻訳を開始してください。",
+    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "編集後の `output/log/story_context.json` を使用できません。理由はコンソールに表示されています。修正してから「再開」を押してください。"
 }
