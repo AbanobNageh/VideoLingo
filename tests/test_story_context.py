@@ -328,3 +328,50 @@ def test_a_reply_with_a_name_but_no_target_name_is_sent_back(monkeypatch, langua
     sc.build_story_context(["Bonjour."], [], 30000)
     verdict = seen["valid"]({"synopsis": "s", "characters": [{"id": "c1", "label": "Marie", "name": "Marie"}]})
     assert verdict["status"] == "error" and "tgt_name" in verdict["message"]
+
+# ------------------------------------------------------------------
+# The bible step in the summary
+# ------------------------------------------------------------------
+
+def _summary_workdir(monkeypatch, tmp_path, config, lines):
+    import core._4_1_summarize as module
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("output/log")
+    Path("config.yaml").write_text(config, encoding="utf-8")
+    Path("output/log/split_by_meaning.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return module
+
+
+def _read(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def test_summary_without_story_context_is_unchanged(monkeypatch, tmp_path):
+    module = _summary_workdir(monkeypatch, tmp_path, "story_context: false\nsummary_length: 8000\n", ["Bonjour."])
+    monkeypatch.setattr(module, "load_custom_terms", lambda: {"terms": []})
+    monkeypatch.setattr(module, "get_summary_prompt", lambda content, terms: f"summary of {content}")
+    monkeypatch.setattr(module, "ask_gpt", lambda prompt, **kwargs: {"theme": prompt, "terms": []})
+    module.get_summary()
+    assert _read("output/log/terminology.json") == {"theme": "summary of Bonjour.", "terms": []}
+    assert not Path("output/log/story_context.json").exists()
+
+
+def test_summary_with_story_context_writes_the_bible_and_its_terminology(monkeypatch, tmp_path, languages):
+    module = _summary_workdir(monkeypatch, tmp_path, "story_context: true\n", ["Bonjour Marie."])
+    custom = {"src": "baguette", "tgt": "baguette", "note": "bread"}
+    monkeypatch.setattr(module, "load_custom_terms", lambda: {"terms": [custom]})
+    fake_gpt(monkeypatch, [{"synopsis": "Hello.", "characters": [character("c1", "Marie", "Marie", "Marie")],
+                            "scenes": [], "glossary": []}])
+    module.get_summary()
+    assert _read("output/log/story_context.json")["characters"][0]["name"] == "Marie"
+    assert _read("output/log/terminology.json") == {
+        "theme": "Hello.", "terms": [{"src": "Marie", "tgt": "Marie", "note": "Marie"}, custom]}
+
+
+def test_an_existing_story_context_is_kept_on_a_retry(monkeypatch, tmp_path):
+    module = _summary_workdir(monkeypatch, tmp_path, "story_context: true\n", ["a", "b", "c", "d"])
+    sc.write_bible("output/log/story_context.json", make_bible())
+    monkeypatch.setattr(module, "load_custom_terms", lambda: {"terms": []})
+    monkeypatch.setattr(sc, "ask_gpt", lambda *args, **kwargs: pytest.fail("built again"))
+    module.get_summary()
+    assert _read("output/log/terminology.json")["theme"] == "Marie runs a bakery."

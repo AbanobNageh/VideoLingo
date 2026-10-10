@@ -1,6 +1,7 @@
 import json
 from core.prompts import get_summary_prompt
 import pandas as pd
+from core.story_context import summarize as summarize_story_context
 from core.utils import *
 from core.utils.models import _3_2_SPLIT_BY_MEANING, _4_1_TERMINOLOGY
 
@@ -30,10 +31,8 @@ def search_things_to_note_in_prompt(sentence):
     else:
         return None
 
-# Kept on a retry, so that the edits of `pause_before_translate` are not overwritten
-@check_file_exists(_4_1_TERMINOLOGY)
-def get_summary():
-    src_content = combine_chunks()
+def load_custom_terms():
+    """The terms of custom_terms.xlsx, in the format of terminology.json"""
     custom_terms = pd.read_excel(CUSTOM_TERMS_PATH)
     custom_terms_json = {
         "terms": 
@@ -49,6 +48,16 @@ def get_summary():
     if len(custom_terms) > 0:
         rprint(f"📖 Custom Terms Loaded: {len(custom_terms)} terms")
         rprint("📝 Terms Content:", json.dumps(custom_terms_json, indent=2, ensure_ascii=False))
+    return custom_terms_json
+
+# Kept on a retry, so that the edits of `pause_before_translate` are not overwritten
+@check_file_exists(_4_1_TERMINOLOGY)
+def get_summary():
+    custom_terms_json = load_custom_terms()
+    if load_key_or("story_context", False):
+        summarize_story_context(custom_terms_json["terms"])
+        return
+    src_content = combine_chunks()
     summary_prompt = get_summary_prompt(src_content, custom_terms_json)
     rprint("📝 Summarizing and extracting terminology ...")
     

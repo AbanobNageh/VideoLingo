@@ -116,6 +116,12 @@ pause_before_translate: false
 # *Whether to pause after the translation and before the subtitles are generated, allowing users to manually adjust the Translation column of output\log\translation_results.xlsx
 pause_after_translate: false
 
+# *Build a story context of the whole video (synopsis, characters, scenes, glossary) and give each translated chunk its part of it
+story_context: false
+
+# *Maximum characters of numbered transcript sent to the LLM in one story-context call; longer videos are read in parts
+story_context_window: 30000
+
 ## ======================== Dubbing Settings ======================== ##
 # TTS selection [edge_tts, openai_tts, fish_audio, f5tts, sf_fish_tts, sf_cosyvoice2, gpt_sovits, custom_tts]
 tts_method: 'edge_tts'

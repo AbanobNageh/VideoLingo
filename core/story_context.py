@@ -6,11 +6,13 @@ the story it needs. Spec: docs/superpowers/specs/2026-10-10-story-context-and-se
 """
 import copy
 import json
+import os
 import re
 from pathlib import Path
 
 from core.prompts import get_story_context_prompt, get_story_synopsis_prompt
-from core.utils import ask_gpt, check_cancel, rprint
+from core.utils import ask_gpt, check_cancel, load_key_or, rprint
+from core.utils.models import _3_2_SPLIT_BY_MEANING, _4_1_STORY_CONTEXT, _4_1_TERMINOLOGY
 
 GENDERS = ("male", "female", "unknown")
 TEXT_FIELDS = ("role", "relationships", "speech")
@@ -318,3 +320,24 @@ def build_story_context(lines, custom_terms, limit):
                         valid_def=_valid_synopsis, log_title="story_context_synopsis")
         bible["synopsis"] = reply["synopsis"].strip()
     return validate_bible(bible, 1, len(lines))
+
+
+def save_terminology(bible, custom_terms):
+    with open(_4_1_TERMINOLOGY, "w", encoding="utf-8") as f:
+        json.dump(derive_terminology(bible, custom_terms), f, ensure_ascii=False, indent=4)
+
+
+def summarize(custom_terms):
+    """The summary step with story context: the bible, then terminology.json derived from it.
+
+    An existing bible is kept, so the edits of a review survive a retry.
+    """
+    lines = read_lines(_3_2_SPLIT_BY_MEANING)
+    if os.path.exists(_4_1_STORY_CONTEXT):
+        bible = read_bible(_4_1_STORY_CONTEXT, len(lines))
+    else:
+        limit = int(load_key_or("story_context_window", DEFAULT_WINDOW))
+        bible = build_story_context(lines, custom_terms, limit)
+        write_bible(_4_1_STORY_CONTEXT, bible)
+    save_terminology(bible, custom_terms)
+    rprint(f"💾 Story context saved to → `{_4_1_STORY_CONTEXT}`")
