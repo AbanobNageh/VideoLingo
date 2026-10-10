@@ -188,3 +188,49 @@ def merge(base, update):
         if not old["note"] and entry["note"]:
             old["note"] = entry["note"]
     return merged, conflicts
+
+
+CHARACTER_RULE = ("Use the gender, relationships and speech of these characters to choose pronouns, "
+                  "gender agreement and the level of formality, and write their names as given after →.")
+
+
+def derive_terminology(bible, custom_terms):
+    """terminology.json of a video with story context: the names, the glossary and the custom terms.
+
+    Aliases are left out: "Maman" is translated as "Mom", not as the name of the
+    character. The chunk context tells the translator who an alias is.
+    """
+    terms = [{"src": c["name"], "tgt": c["tgt_name"], "note": c["role"] or c["label"]}
+             for c in bible["characters"] if c["name"]]
+    terms += [{"src": g["src"], "tgt": g["tgt"], "note": g["note"]} for g in bible["glossary"]]
+    return {"theme": bible["synopsis"], "terms": terms + list(custom_terms)}
+
+
+def _describe(character):
+    details = [f'name "{character["name"]}" → "{character["tgt_name"]}"' if character["name"] else "never named"]
+    if character["aliases"]:
+        details.append("also called " + ", ".join(character["aliases"]))
+    if character["gender"] != "unknown":
+        details.append(character["gender"])
+    details += [f"{key}: {character[key]}" for key in TEXT_FIELDS if character[key]]
+    return f"- {character['label']} ({character['id']}): " + "; ".join(details)
+
+
+def chunk_context(bible, first, last, text):
+    """The "Content Summary" of the chunk of lines `first`..`last`, whose text is `text`.
+
+    The characters are those of the scenes the chunk overlaps, and the named
+    characters whose name or alias the chunk contains.
+    """
+    scenes = [s for s in bible["scenes"] if s["lines"][0] <= last and s["lines"][1] >= first]
+    present = {i for scene in scenes for i in scene["characters"]}
+    lowered = text.lower()
+    characters = [c for c in bible["characters"] if c["id"] in present or (
+        c["name"] and any(n.lower() in lowered for n in (c["name"], *c["aliases"])))]
+    parts = [f"Synopsis: {bible['synopsis']}"]
+    if scenes:
+        parts.append("Current scene: " + " / ".join(scene["summary"] for scene in scenes))
+    if characters:
+        parts.append("Characters:\n" + "\n".join(_describe(c) for c in characters))
+        parts.append(CHARACTER_RULE)
+    return "\n".join(parts)

@@ -189,3 +189,49 @@ def test_merge_leaves_synopsis_and_scenes_of_the_base():
     base = make_bible()
     merged, _ = sc.merge(base, update_with(synopsis="other", scenes=[{"lines": [1, 1], "summary": "x"}]))
     assert merged["synopsis"] == base["synopsis"] and merged["scenes"] == base["scenes"]
+
+# ------------------------------------------------------------------
+# Terminology and chunk context
+# ------------------------------------------------------------------
+
+def test_terminology_comes_from_named_characters_glossary_and_custom_terms():
+    custom = [{"src": "baguette", "tgt": "baguette", "note": "bread"}]
+    assert sc.derive_terminology(make_bible(), custom) == {"theme": "Marie runs a bakery.", "terms": [
+        {"src": "Marie Dubois", "tgt": "Marie Dubois", "note": "Baker"},
+        {"src": "la Boulangerie", "tgt": "the Bakery", "note": "Marie's shop"},
+        {"src": "baguette", "tgt": "baguette", "note": "bread"}]}
+
+
+def test_a_character_without_a_role_is_noted_by_its_label():
+    bible = make_bible(characters=[character("c1", "Lucas", "Lucas", "Lucas")], scenes=[])
+    assert sc.derive_terminology(bible, [])["terms"][0]["note"] == "Lucas"
+
+
+def test_chunk_context_has_its_scenes_and_their_characters():
+    context = sc.chunk_context(make_bible(), 1, 2, "Bonjour !")
+    assert context.startswith("Synopsis: Marie runs a bakery.")
+    assert "Marie opens the shop." in context and "asks for rent" not in context
+    assert '- Marie Dubois (c1): name "Marie Dubois" → "Marie Dubois"; also called Maman; female; role: Baker' in context
+    assert "The landlord" not in context
+    assert context.endswith(sc.CHARACTER_RULE)
+
+
+def test_chunk_context_spanning_two_scenes_has_both():
+    context = sc.chunk_context(make_bible(), 2, 3, "...")
+    assert "Marie opens the shop. / The landlord asks for rent." in context
+    assert "- The landlord (c2): never named; also called monsieur; male" in context
+
+
+def test_named_characters_are_found_by_name_or_alias_in_any_case():
+    bible = make_bible(scenes=[])
+    assert "(c1)" in sc.chunk_context(bible, 1, 1, "MAMAN, viens !")
+    assert "(c1)" not in sc.chunk_context(bible, 1, 1, "Il pleut.")
+
+
+def test_aliases_of_unnamed_characters_do_not_select_them():
+    assert "(c2)" not in sc.chunk_context(make_bible(scenes=[]), 1, 1, "Oui, monsieur.")
+
+
+def test_a_video_without_characters_or_scenes_has_only_its_synopsis():
+    bible = make_bible(characters=[], scenes=[])
+    assert sc.chunk_context(bible, 1, 4, "text") == "Synopsis: Marie runs a bakery."
