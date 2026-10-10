@@ -1,10 +1,12 @@
 import pandas as pd
 import json
+import os
 import concurrent.futures
 from core.translate_lines import translate_lines
 from core._4_1_summarize import search_things_to_note_in_prompt
 from core._8_1_audio_task import check_len_then_trim
 from core._6_gen_sub import align_timestamp
+from core.story_context import chunk_context, read_bible
 from core.utils import *
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
@@ -39,6 +41,18 @@ def get_previous_content(chunks, chunk_index):
 def get_after_content(chunks, chunk_index):
     return None if chunk_index == len(chunks) - 1 else chunks[chunk_index + 1].split('\n')[:2] # Get first 2 lines
 
+# The "Content Summary" of each chunk: its story context when the video has one, else the theme
+def chunk_summary_prompts(chunks, theme_prompt):
+    if not os.path.exists(_4_1_STORY_CONTEXT):
+        return [theme_prompt] * len(chunks)
+    bible = read_bible(_4_1_STORY_CONTEXT, sum(len(chunk.split('\n')) for chunk in chunks))
+    prompts, first = [], 1
+    for chunk in chunks:
+        last = first + len(chunk.split('\n')) - 1
+        prompts.append(chunk_context(bible, first, last, chunk))
+        first = last + 1
+    return prompts
+
 # 🔍 Translate a single chunk
 def translate_chunk(chunk, chunks, theme_prompt, i):
     things_to_note_prompt = search_things_to_note_in_prompt(chunk)
@@ -58,6 +72,7 @@ def translate_all():
     chunks = split_chunks_by_chars(chunk_size=600, max_i=10)
     with open(_4_1_TERMINOLOGY, 'r', encoding='utf-8') as file:
         theme_prompt = json.load(file).get('theme')
+    summary_prompts = chunk_summary_prompts(chunks, theme_prompt)
 
     # 🔄 Use concurrent execution for translation
     with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), transient=True) as progress:
@@ -65,7 +80,7 @@ def translate_all():
         with concurrent.futures.ThreadPoolExecutor(max_workers=load_key("max_workers")) as executor:
             futures = []
             for i, chunk in enumerate(chunks):
-                future = executor.submit(translate_chunk, chunk, chunks, theme_prompt, i)
+                future = executor.submit(translate_chunk, chunk, chunks, summary_prompts[i], i)
                 futures.append(future)
             results = []
             try:

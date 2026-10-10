@@ -424,3 +424,23 @@ def test_the_pause_reviews_the_story_context_and_derives_terminology_from_the_ed
         runner._thread.join(3)
     assert runner.state == "completed" and calls == ["translated"]
     assert {"src": "Bernard", "tgt": "Bernard", "note": "The landlord"} in _read("output/log/terminology.json")["terms"]
+
+# ------------------------------------------------------------------
+# Story context in each translation chunk
+# ------------------------------------------------------------------
+
+def test_without_a_story_context_every_chunk_gets_the_theme(monkeypatch, tmp_path):
+    import core._4_2_translate as translate
+    monkeypatch.chdir(tmp_path)
+    assert translate.chunk_summary_prompts(["a\nb", "c"], "theme") == ["theme", "theme"]
+
+
+def test_each_chunk_gets_the_story_context_of_its_lines(monkeypatch, tmp_path):
+    import core._4_2_translate as translate
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("output/log")
+    sc.write_bible("output/log/story_context.json", make_bible())
+    first, second = translate.chunk_summary_prompts(["Bonjour.\nOui.", "Le loyer.\nNon."], "theme")
+    assert "Marie opens the shop." in first and "asks for rent" not in first
+    assert "asks for rent" in second and "Marie opens the shop." not in second
+    assert "The landlord (c2)" in second
