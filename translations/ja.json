@@ -234,5 +234,7 @@
     "Voice ID or the address of its page": "声の ID、またはそのページのアドレス",
     "Open a voice on fish.audio and copy the address of its page": "fish.audio で声を開き、そのページのアドレスをコピーしてください",
     "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.": "ストーリーの文脈の確認ができます。必要に応じて `output/log/story_context.json` を編集し、「再開」を押して翻訳を開始してください。",
-    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "編集後の `output/log/story_context.json` を使用できません。理由はコンソールに表示されています。修正してから「再開」を押してください。"
+    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "編集後の `output/log/story_context.json` を使用できません。理由はコンソールに表示されています。修正してから「再開」を押してください。",
+    "Story context": "ストーリーの文脈",
+    "Build a story context of the whole video (synopsis, characters, scenes, glossary) before translating, and give each part of the translation the context it needs. With Pause before translation on, you can edit `output/log/story_context.json` first": "翻訳の前に動画全体のストーリーの文脈（あらすじ、登場人物、シーン、用語集）を作成し、翻訳の各部分に必要な文脈を渡します。「翻訳前に一時停止」をオンにすると、先に `output/log/story_context.json` を編集できます"
 }

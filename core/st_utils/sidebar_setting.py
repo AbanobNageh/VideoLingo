@@ -369,6 +369,15 @@ def page_setting():
                 burned_subtitles_settings()
                 subtitle_style_settings()
 
+        story_context = st.toggle(
+            t("Story context"),
+            value=bool(load_key_or("story_context", False)),
+            help=t("Build a story context of the whole video (synopsis, characters, scenes, glossary) before translating, and give each part of the translation the context it needs. With Pause before translation on, you can edit `output/log/story_context.json` first"),
+        )
+        if story_context != bool(load_key_or("story_context", False)):
+            update_key("story_context", story_context, add_missing=True)
+            st.rerun()
+
         pause_before_translate = st.toggle(
             t("Pause before translation"),
             value=load_key("pause_before_translate"),

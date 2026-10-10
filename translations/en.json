@@ -234,5 +234,7 @@
     "Voice ID or the address of its page": "Voice ID or the address of its page",
     "Open a voice on fish.audio and copy the address of its page": "Open a voice on fish.audio and copy the address of its page",
     "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.": "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.",
-    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume."
+    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.",
+    "Story context": "Story context",
+    "Build a story context of the whole video (synopsis, characters, scenes, glossary) before translating, and give each part of the translation the context it needs. With Pause before translation on, you can edit `output/log/story_context.json` first": "Build a story context of the whole video (synopsis, characters, scenes, glossary) before translating, and give each part of the translation the context it needs. With Pause before translation on, you can edit `output/log/story_context.json` first"
 }

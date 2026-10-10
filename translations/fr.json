@@ -234,5 +234,7 @@
     "Voice ID or the address of its page": "ID de la voix ou adresse de sa page",
     "Open a voice on fish.audio and copy the address of its page": "Ouvrez une voix sur fish.audio et copiez l'adresse de sa page",
     "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.": "Le contexte de l'histoire est prêt à être relu. Modifiez `output/log/story_context.json` si nécessaire, puis appuyez sur Reprendre pour lancer la traduction.",
-    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "`output/log/story_context.json` est inutilisable après votre modification. La raison est affichée dans la console. Corrigez-le, puis appuyez sur Reprendre."
+    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "`output/log/story_context.json` est inutilisable après votre modification. La raison est affichée dans la console. Corrigez-le, puis appuyez sur Reprendre.",
+    "Story context": "Contexte de l'histoire",
+    "Build a story context of the whole video (synopsis, characters, scenes, glossary) before translating, and give each part of the translation the context it needs. With Pause before translation on, you can edit `output/log/story_context.json` first": "Construit un contexte de l'histoire de toute la vidéo (synopsis, personnages, scènes, glossaire) avant la traduction, et donne à chaque partie de la traduction le contexte dont elle a besoin. Avec Pause avant la traduction activée, vous pouvez d'abord modifier `output/log/story_context.json`"
 }

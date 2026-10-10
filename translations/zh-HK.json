@@ -234,5 +234,7 @@
     "Voice ID or the address of its page": "音色 ID 或音色頁面的網址",
     "Open a voice on fish.audio and copy the address of its page": "在 fish.audio 打開喜歡的音色，複製它頁面的網址",
     "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating.": "故事背景已生成，可以校對。如需修改請編輯 `output/log/story_context.json`，然後點擊「繼續」開始翻譯。",
-    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "修改後的 `output/log/story_context.json` 無法使用，原因見控制台。請修正後再點擊「繼續」。"
+    "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume.": "修改後的 `output/log/story_context.json` 無法使用，原因見控制台。請修正後再點擊「繼續」。",
+    "Story context": "故事背景",
+    "Build a story context of the whole video (synopsis, characters, scenes, glossary) before translating, and give each part of the translation the context it needs. With Pause before translation on, you can edit `output/log/story_context.json` first": "翻譯前先為整個影片生成故事背景（梗概、人物、場景、術語表），並為每段翻譯提供所需的背景。開啟「翻譯前暫停」後，可以先編輯 `output/log/story_context.json`"
 }
