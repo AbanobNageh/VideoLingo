@@ -128,3 +128,64 @@ def test_lines_are_read_as_the_translation_reads_them(tmp_path):
     path = tmp_path / "split.txt"
     path.write_text("Bonjour.\nÇa va ?\n", encoding="utf-8")
     assert sc.read_lines(path) == ["Bonjour.", "Ça va ?"]
+
+# ------------------------------------------------------------------
+# Merge
+# ------------------------------------------------------------------
+
+def update_with(**data):
+    return sc.validate_bible({"synopsis": "", **data}, 1, 4)
+
+
+def test_merge_adds_new_characters_and_keeps_the_base_unchanged():
+    base = make_bible()
+    merged, conflicts = sc.merge(base, update_with(characters=[character("c3", "Lucas", "Lucas", "Lucas")]))
+    assert [c["id"] for c in merged["characters"]] == ["c1", "c2", "c3"]
+    assert conflicts == [] and len(base["characters"]) == 2
+
+
+def test_a_named_character_keeps_its_name():
+    update = update_with(characters=[character("c1", "Marie", "Marie D.", "Mary Dubois", role="Owner")])
+    merged, conflicts = sc.merge(make_bible(), update)
+    marie = merged["characters"][0]
+    assert (marie["name"], marie["tgt_name"], marie["label"]) == ("Marie Dubois", "Marie Dubois", "Marie Dubois")
+    assert marie["role"] == "Owner"
+    assert len(conflicts) == 1 and "c1" in conflicts[0] and "Mary Dubois" in conflicts[0]
+
+
+@pytest.mark.parametrize("name,tgt_name", [("Marie Dubois", "Marie Dubois"), (None, None)])
+def test_repeating_the_same_name_or_none_is_no_conflict(name, tgt_name):
+    update = update_with(characters=[character("c1", "Marie", name, tgt_name)])
+    assert sc.merge(make_bible(), update)[1] == []
+
+
+def test_an_unnamed_character_can_be_named_later():
+    update = update_with(characters=[character("c2", "Bernard", "Bernard", "Bernard", aliases=["patron"])])
+    merged, conflicts = sc.merge(make_bible(), update)
+    landlord = merged["characters"][1]
+    assert (landlord["name"], landlord["tgt_name"], landlord["label"]) == ("Bernard", "Bernard", "The landlord")
+    assert landlord["aliases"] == ["monsieur", "patron"] and conflicts == []
+
+
+def test_empty_values_do_not_erase_known_facts():
+    update = update_with(characters=[character("c1", "Marie", gender="unknown", role="", voice=[0.2])])
+    marie = sc.merge(make_bible(), update)[0]["characters"][0]
+    assert marie["gender"] == "female" and marie["role"] == "Baker" and marie["voice"] == [0.2]
+
+
+def test_glossary_translations_are_locked():
+    base = make_bible(glossary=[{"src": "la Boulangerie", "tgt": "the Bakery", "note": ""}])
+    update = update_with(glossary=[
+        {"src": "la Boulangerie", "tgt": "the Bread Shop", "note": "Marie's shop"},
+        {"src": "le Marché", "tgt": "the Market", "note": ""}])
+    merged, conflicts = sc.merge(base, update)
+    assert merged["glossary"] == [
+        {"src": "la Boulangerie", "tgt": "the Bakery", "note": "Marie's shop"},
+        {"src": "le Marché", "tgt": "the Market", "note": ""}]
+    assert len(conflicts) == 1 and "the Bread Shop" in conflicts[0]
+
+
+def test_merge_leaves_synopsis_and_scenes_of_the_base():
+    base = make_bible()
+    merged, _ = sc.merge(base, update_with(synopsis="other", scenes=[{"lines": [1, 1], "summary": "x"}]))
+    assert merged["synopsis"] == base["synopsis"] and merged["scenes"] == base["scenes"]

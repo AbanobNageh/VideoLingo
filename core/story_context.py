@@ -4,6 +4,7 @@ The bible is built from the numbered lines of split_by_meaning.txt, reviewed by
 the user like terminology.json, and gives each translation chunk the part of
 the story it needs. Spec: docs/superpowers/specs/2026-10-10-story-context-and-series-design.md
 """
+import copy
 import json
 from pathlib import Path
 
@@ -145,3 +146,45 @@ def bible_error(path, line_count):
     except (OSError, ValueError) as e:
         return str(e)
     return None
+
+
+def merge(base, update):
+    """`base` with the characters and glossary of `update`, and the proposals it refused.
+
+    Both are validated bibles. Names and glossary translations are locked once
+    set: only a character without a name can get one. Synopsis and scenes of
+    `base` stay as they are.
+    """
+    merged = copy.deepcopy(base)
+    conflicts = []
+    characters = {c["id"]: c for c in merged["characters"]}
+    for new in update["characters"]:
+        old = characters.get(new["id"])
+        if old is None:
+            old = characters[new["id"]] = copy.deepcopy(new)
+            merged["characters"].append(old)
+            continue
+        if old["name"] is None:
+            old["name"], old["tgt_name"] = new["name"], new["tgt_name"]
+        elif new["name"] is not None and (new["name"], new["tgt_name"]) != (old["name"], old["tgt_name"]):
+            conflicts.append(f'{old["id"]} ({old["label"]}): kept "{old["name"]}" → "{old["tgt_name"]}", '
+                             f'ignored "{new["name"]}" → "{new["tgt_name"]}"')
+        old["aliases"] += [alias for alias in new["aliases"] if alias not in old["aliases"]]
+        if new["gender"] != "unknown":
+            old["gender"] = new["gender"]
+        for key in TEXT_FIELDS:
+            if new[key]:
+                old[key] = new[key]
+        for key, value in new.items():
+            old.setdefault(key, copy.deepcopy(value))
+    glossary = {entry["src"]: entry for entry in merged["glossary"]}
+    for entry in update["glossary"]:
+        old = glossary.get(entry["src"])
+        if old is None:
+            old = glossary[entry["src"]] = dict(entry)
+            merged["glossary"].append(old)
+        elif entry["tgt"] != old["tgt"]:
+            conflicts.append(f'"{old["src"]}": kept "{old["tgt"]}", ignored "{entry["tgt"]}"')
+        if not old["note"] and entry["note"]:
+            old["note"] = entry["note"]
+    return merged, conflicts
