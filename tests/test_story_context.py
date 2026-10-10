@@ -444,3 +444,53 @@ def test_each_chunk_gets_the_story_context_of_its_lines(monkeypatch, tmp_path):
     assert "Marie opens the shop." in first and "asks for rent" not in first
     assert "asks for rent" in second and "Marie opens the shop." not in second
     assert "The landlord (c2)" in second
+
+
+# ------------------------------------------------------------------
+# Final review fixes
+# ------------------------------------------------------------------
+
+def test_names_and_aliases_match_whole_words_only():
+    bible = make_bible(characters=[character("c1", "Al", "Al", "Al", aliases=["Mom"])], scenes=[])
+    assert "(c1)" not in sc.chunk_context(bible, 1, 1, "I also need a moment.")
+    assert "(c1)" in sc.chunk_context(bible, 1, 1, "Al, call Mom's friend.")
+
+
+def test_names_in_scripts_without_spaces_match_inside_a_sentence():
+    bible = make_bible(characters=[character("c1", "田中", "田中", "Tanaka")], scenes=[])
+    assert "(c1)" in sc.chunk_context(bible, 1, 1, "田中さんは来た。")
+
+
+def test_a_known_character_may_come_back_with_only_its_new_fields(monkeypatch, languages):
+    replies = [
+        {"synopsis": "One.", "characters": [character("c1", "Marie", "Marie", "Marie")], "scenes": [], "glossary": []},
+        {"synopsis": "Two.", "characters": [{"id": "c1", "role": "Owner"}], "scenes": [], "glossary": []},
+        {"synopsis": "Three.", "characters": [{"id": "c1", "label": "Marie", "name": "Marie", "tgt_name": None}],
+         "scenes": [], "glossary": []},
+        {"synopsis": "All."},
+    ]
+    fake_gpt(monkeypatch, replies)
+    bible = sc.build_story_context(["Bonjour Marie.", "Elle vend du pain.", "Marie sourit."], [], 25)
+    marie = bible["characters"][0]
+    assert (marie["label"], marie["name"], marie["tgt_name"], marie["role"]) == ("Marie", "Marie", "Marie", "Owner")
+
+
+def test_translation_sends_each_chunk_its_story_context(monkeypatch, tmp_path):
+    import core._4_2_translate as translate
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("output/log")
+    Path("config.yaml").write_text("max_workers: 1\n", encoding="utf-8")
+    Path("output/log/split_by_meaning.txt").write_text("a\nb\nc\nd\n", encoding="utf-8")
+    Path("output/log/terminology.json").write_text('{"theme": "theme", "terms": []}', encoding="utf-8")
+    sc.write_bible("output/log/story_context.json", make_bible())
+    monkeypatch.setattr(translate, "split_chunks_by_chars", lambda chunk_size, max_i: ["a\nb", "c\nd"])
+    sent = {}
+
+    def fake_translate_lines(lines, previous, after, notes, summary, index=0):
+        sent[index] = summary
+        return lines, lines
+
+    monkeypatch.setattr(translate, "translate_lines", fake_translate_lines)
+    with pytest.raises(FileNotFoundError):  # stops at the timestamps, after every chunk was translated
+        translate.translate_all()
+    assert "Marie opens the shop." in sent[0] and "asks for rent" in sent[1]

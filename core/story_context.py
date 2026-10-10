@@ -12,6 +12,7 @@ from pathlib import Path
 
 from core.prompts import get_story_context_prompt, get_story_synopsis_prompt
 from core.utils import ask_gpt, check_cancel, load_key_or, rprint
+from core.utils.config_utils import _spaced_word_char
 from core.utils.models import _3_2_SPLIT_BY_MEANING, _4_1_STORY_CONTEXT, _4_1_TERMINOLOGY
 
 GENDERS = ("male", "female", "unknown")
@@ -222,6 +223,24 @@ def _describe(character):
     return f"- {character['label']} ({character['id']}): " + "; ".join(details)
 
 
+def _mentions(text, word):
+    """Whether `text` contains `word`, ignoring case.
+
+    In scripts written with spaces it must be a whole word ("Al" is not in
+    "also"); in scripts without spaces any occurrence counts (田中 in 田中さん).
+    """
+    text, word = text.casefold(), word.casefold()
+    start = text.find(word)
+    while start != -1:
+        end = start + len(word)
+        before = start == 0 or not (_spaced_word_char(word[0]) and _spaced_word_char(text[start - 1]))
+        after = end == len(text) or not (_spaced_word_char(word[-1]) and _spaced_word_char(text[end]))
+        if before and after:
+            return True
+        start = text.find(word, start + 1)
+    return False
+
+
 def chunk_context(bible, first, last, text):
     """The "Content Summary" of the chunk of lines `first`..`last`, whose text is `text`.
 
@@ -230,9 +249,8 @@ def chunk_context(bible, first, last, text):
     """
     scenes = [s for s in bible["scenes"] if s["lines"][0] <= last and s["lines"][1] >= first]
     present = {i for scene in scenes for i in scene["characters"]}
-    lowered = text.lower()
     characters = [c for c in bible["characters"] if c["id"] in present or (
-        c["name"] and any(n.lower() in lowered for n in (c["name"], *c["aliases"])))]
+        c["name"] and any(_mentions(text, n) for n in (c["name"], *c["aliases"])))]
     parts = [f"Synopsis: {bible['synopsis']}"]
     if scenes:
         parts.append("Current scene: " + " / ".join(scene["summary"] for scene in scenes))
@@ -274,10 +292,39 @@ def next_id(bible):
     return f"c{max(numbers, default=0) + 1}"
 
 
-def _valid_part(first, last, known_ids):
+def _fill_known(reply, bible):
+    """`reply` with the label and name its updates of known characters left out, taken from `bible`.
+
+    The prompt asks for known characters only with new information, so a reply
+    may carry nothing else.
+    """
+    if not isinstance(reply, dict) or not isinstance(reply.get("characters"), list):
+        return reply
+    known = {c["id"]: c for c in bible["characters"]}
+    characters = []
+    for character in reply["characters"]:
+        old = known.get(character.get("id")) if isinstance(character, dict) and isinstance(character.get("id"), str) else None
+        if old is not None:
+            character = dict(character)
+            if not character.get("label"):
+                character["label"] = old["label"]
+            if not character.get("name"):
+                character["name"], character["tgt_name"] = old["name"], old["tgt_name"]
+            elif not character.get("tgt_name") and character["name"] == old["name"]:
+                character["tgt_name"] = old["tgt_name"]
+        characters.append(character)
+    return {**reply, "characters": characters}
+
+
+def _read_part(reply, first, last, bible):
+    """The reply for lines `first`..`last` as a validated bible; scenes may name the characters of `bible`."""
+    return validate_bible(_fill_known(reply, bible), first, last, [c["id"] for c in bible["characters"]])
+
+
+def _valid_part(first, last, bible):
     def valid(resp):
         try:
-            validate_bible(resp, first, last, known_ids)
+            _read_part(resp, first, last, bible)
         except BibleError as e:
             return {"status": "error", "message": str(e)}
         return {"status": "success", "message": "Story context completed"}
@@ -304,10 +351,9 @@ def build_story_context(lines, custom_terms, limit):
     for index, (first, last) in enumerate(parts, 1):
         check_cancel()
         rprint(f"📖 Reading the story: lines {first}-{last} ({index}/{len(parts)})")
-        known = [c["id"] for c in bible["characters"]]
         prompt = get_story_context_prompt(numbered(lines, first, last), first, last, bible, custom_terms, next_id(bible))
-        reply = ask_gpt(prompt, resp_type="json", valid_def=_valid_part(first, last, known), log_title="story_context")
-        part = validate_bible(reply, first, last, known)
+        reply = ask_gpt(prompt, resp_type="json", valid_def=_valid_part(first, last, bible), log_title="story_context")
+        part = _read_part(reply, first, last, bible)
         bible, conflicts = merge(bible, part)
         for conflict in conflicts:
             rprint(f"[yellow]⚠️ Story context: {conflict}[/yellow]")
