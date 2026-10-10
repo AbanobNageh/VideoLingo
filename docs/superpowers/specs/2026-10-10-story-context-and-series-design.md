@@ -100,9 +100,12 @@ requires it, and validation keeps unknown fields.
 
 - `synopsis`: required string.
 - `scenes`: list of `{lines: [first, last], summary, characters: [ids]}`.
-  Line numbers are 1-based indexes into `split_by_meaning.txt` and must lie
-  within the file. Scenes are sorted and do not overlap. Gaps are allowed.
-  Every id in `characters` must exist.
+  Line numbers are 1-based indexes into `split_by_meaning.txt`. Validation
+  sorts scenes, clips them to the valid lines and trims overlaps (a scene
+  starting inside the previous one starts after it; an empty scene is
+  dropped), so a near miss by the LLM does not cost a retry. Gaps are
+  allowed. Every id in `characters` must exist, otherwise the bible is
+  rejected.
 - `glossary`: list of `{src, tgt, note}` for terms that are not characters
   (places, organisations, objects, recurring phrases).
 
@@ -129,9 +132,11 @@ and the rest of the pipeline work unchanged. With story context on it is
 derived from the bible, never edited by hand:
 
 - `theme` is the `synopsis`.
-- For each named character: one term with `src` = `name` and `tgt` =
-  `tgt_name`, and one term per alias (`tgt` = `tgt_name`), with `note` built
-  from `role`.
+- For each named character: one term with `src` = `name`, `tgt` =
+  `tgt_name` and `note` = `role` (or `label` when `role` is empty).
+- Aliases never become terms: an alias such as "Maman" must be translated as
+  "Mom", not replaced by the character's name. Aliases reach the translator
+  through the chunk's character context instead (section 2).
 - Each `glossary` entry is a term.
 - The `custom_terms.xlsx` terms are added, as today.
 
@@ -143,6 +148,11 @@ derived from the bible, never edited by hand:
   toggle in the sidebar next to the pause toggles. Off by default.
 - New key `story_context_window` (default 30000): the maximum number of
   characters of numbered transcript sent in one bible call.
+- The toggle is read once, by the bible step. After that, story context is
+  active for the video in `output/` exactly when
+  `output/log/story_context.json` exists: the review and the translation
+  look at the file, not the setting. Switching the toggle in the middle of a
+  video therefore cannot mix the two modes.
 - The existing `pause_before_translate` toggle is the review switch. With
   story context on, its pause asks the user to review `story_context.json`
   instead of `terminology.json`. With it off, the pipeline runs without
@@ -193,9 +203,11 @@ regenerated from it, then translation starts. Without the pause,
   that overlap its lines, and the characters of those scenes plus every named
   character whose name or an alias appears in the chunk text. Each character
   is given as label, name → `tgt_name`, gender, role and speech.
-- `generate_shared_prompt` gets a "Story context" section in place of the
-  two-sentence theme. The translation principles gain one rule: use the
-  character information for pronouns, gender agreement and register.
+- The chunk's story context takes the place of the two-sentence theme in the
+  "Content Summary" slot of `generate_shared_prompt`, so neither that
+  function nor `translate_lines` changes signature. The context ends with
+  one rule: use the character information for pronouns, gender agreement
+  and register, and write names as given.
 - "Points to Note" keeps coming from `terminology.json`.
 - With `story_context` off, every prompt is byte-for-byte the prompt of
   today. This keeps behaviour unchanged and keeps the `ask_gpt` response
