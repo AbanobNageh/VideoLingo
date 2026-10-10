@@ -378,3 +378,98 @@ Clean the given text by:
 
 Note: Start you answer with ```json and end with ```, do not add any other text.
 '''.strip()
+
+
+## ================================================================
+# @ story_context.py
+STORY_CONTEXT_EXAMPLE = {
+    "synopsis": "What these lines are about and what happens, in 2 to 4 sentences.",
+    "characters": [
+        {"id": "c1", "label": "Marie Dubois", "name": "Marie Dubois", "tgt_name": "Marie Dubois",
+         "aliases": ["Marie", "Maman"], "gender": "female", "role": "Owner of the bakery",
+         "relationships": "Neighbour of c2", "speech": "Formal with customers, casual with her son"},
+        {"id": "c2", "label": "The neighbour", "name": None, "tgt_name": None, "aliases": [],
+         "gender": "male", "role": "Lives above the bakery", "relationships": "Complains to c1 about the noise",
+         "speech": "Curt and formal"},
+    ],
+    "scenes": [{"lines": [1, 38], "summary": "Marie opens the bakery; the neighbour complains.",
+                "characters": ["c1", "c2"]}],
+    "glossary": [{"src": "la Boulangerie du Coin", "tgt": "the Corner Bakery", "note": "Marie's shop"}],
+}
+
+
+def get_story_context_prompt(numbered_lines, first, last, bible, custom_terms, next_id):
+    src_lang = get_source_language()
+    tgt_lang = load_key("target_language")
+    known = json.dumps({"characters": bible["characters"], "glossary": bible["glossary"]},
+                       ensure_ascii=False, indent=2)
+    terms = "\n".join(f"- {term['src']}: {term['tgt']}" for term in custom_terms) or "(none)"
+    example = json.dumps(STORY_CONTEXT_EXAMPLE, ensure_ascii=False, indent=2)
+    return f"""
+## Role
+You are a script supervisor preparing a {src_lang} video for translation into {tgt_lang}. You record its story, characters and terms so that every subtitle can be translated with the right context.
+
+## Task
+Read lines {first} to {last} of the transcript below and return:
+1. synopsis: what these lines are about and what happens, in 2 to 4 sentences, in {tgt_lang}
+2. characters: the people or characters who speak or are talked about in these lines and are new, or of whom these lines tell something new
+3. scenes: consecutive stretches of these lines that belong together (same place, time or conversation), each with a one-sentence summary in {tgt_lang} and the ids of the characters present
+4. glossary: names of places, organisations, objects and recurring phrases that must be translated the same way every time (at most 15; no characters, none of the existing terms below)
+
+## Characters and glossary known from earlier lines
+Reuse their `id` when they appear again. Return a known character only when you add information. Never change a known `name`, `tgt_name` or glossary `tgt`.
+<known>
+{known}
+</known>
+
+## Rules for characters
+- `id`: a known id, or for a new character the next free id, starting at "{next_id}" and counting up
+- `label`: the name, or when the character is never named a short description in {tgt_lang} such as "The landlord"
+- `name`: the name exactly as written in the transcript, or null when the character is never named. NEVER invent a name
+- `tgt_name`: how to write the name in {tgt_lang} subtitles; null when `name` is null
+- `aliases`: other ways the character is called in the transcript (first name, nickname, title, family word such as "Mom")
+- `gender`: "male", "female", or "unknown" when the transcript does not show it
+- `role`, `relationships` (refer to other characters by id) and `speech` (formal or casual, and how they address whom), in {tgt_lang}
+- An unnamed character is the same as a known one only when it is clearly the same person; when in doubt, create a new character
+- When a known character with `name` null is named in these lines, return that id with its `name` and `tgt_name`
+
+## Rules for scenes
+- `lines` is [first, last], between {first} and {last}, in order, without overlaps
+- Put every line in a scene when you can
+
+## Existing terms
+Do not repeat these in the glossary:
+{terms}
+
+## INPUT
+<transcript>
+{numbered_lines}
+</transcript>
+
+## Output in only JSON format and no other text
+```json
+{example}
+```
+
+Note: Start your answer with ```json and end with ```, do not add any other text.
+""".strip()
+
+
+def get_story_synopsis_prompt(synopses):
+    tgt_lang = load_key("target_language")
+    parts = "\n".join(f"{i}. {synopsis}" for i, synopsis in enumerate(synopses, 1))
+    return f"""
+## Task
+These are the synopses of the consecutive parts of one video, in order. Write one synopsis of the whole video in 3 to 5 sentences, in {tgt_lang}: what it is about and what happens.
+
+<parts>
+{parts}
+</parts>
+
+## Output in only JSON format and no other text
+```json
+{{"synopsis": "The synopsis of the whole video"}}
+```
+
+Note: Start your answer with ```json and end with ```, do not add any other text.
+""".strip()

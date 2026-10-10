@@ -235,3 +235,96 @@ def test_aliases_of_unnamed_characters_do_not_select_them():
 def test_a_video_without_characters_or_scenes_has_only_its_synopsis():
     bible = make_bible(characters=[], scenes=[])
     assert sc.chunk_context(bible, 1, 4, "text") == "Synopsis: Marie runs a bakery."
+
+# ------------------------------------------------------------------
+# Prompts, windows and the build
+# ------------------------------------------------------------------
+
+@pytest.fixture
+def languages(monkeypatch):
+    import core.prompts as prompts
+    monkeypatch.setattr(prompts, "load_key", lambda key: {"target_language": "English"}[key])
+    monkeypatch.setattr(prompts, "get_source_language", lambda: "French")
+
+
+def fake_gpt(monkeypatch, replies):
+    """ask_gpt of story_context answering `replies` in order; each reply must pass its valid_def."""
+    calls = []
+
+    def ask(prompt, resp_type=None, valid_def=None, log_title="default"):
+        reply = replies[len(calls)]
+        calls.append({"prompt": prompt, "log_title": log_title})
+        if valid_def:
+            assert valid_def(reply)["status"] == "success", valid_def(reply)
+        return reply
+
+    monkeypatch.setattr(sc, "ask_gpt", ask)
+    return calls
+
+
+def test_windows_fit_the_limit_and_give_a_long_line_its_own_window():
+    lines = ["a" * 10, "b" * 100, "c", "d"]
+    assert sc.windows(lines, 50) == [(1, 1), (2, 2), (3, 4)]
+    assert sc.windows(lines, 10_000) == [(1, 4)]
+
+
+def test_numbered_lines():
+    assert sc.numbered(["x", "y", "z"], 2, 3) == "2: y\n3: z"
+
+
+def test_next_id_counts_on_from_the_highest():
+    assert sc.next_id(make_bible()) == "c3"
+    assert sc.next_id(sc.empty_bible()) == "c1"
+
+
+def test_the_prompt_carries_the_known_characters_and_the_rules(languages):
+    from core.prompts import get_story_context_prompt
+    prompt = get_story_context_prompt("3: Bonjour.", 3, 3, make_bible(),
+                                      [{"src": "baguette", "tgt": "baguette", "note": ""}], "c3")
+    assert "lines 3 to 3" in prompt and "3: Bonjour." in prompt
+    assert '"role": "Baker"' in prompt and 'starting at "c3"' in prompt
+    assert "NEVER invent a name" in prompt and "- baguette: baguette" in prompt
+    assert "Marie opens the shop." not in prompt  # scenes of earlier parts are not sent
+
+
+def test_a_short_video_is_read_in_one_call(monkeypatch, languages):
+    reply = {"synopsis": "Marie opens.", "characters": [character("c1", "Marie", "Marie", "Marie")],
+             "scenes": [{"lines": [1, 2], "summary": "Opening.", "characters": ["c1"]}], "glossary": []}
+    calls = fake_gpt(monkeypatch, [reply])
+    bible = sc.build_story_context(["Bonjour.", "Salut Marie."], [], 30000)
+    assert len(calls) == 1 and calls[0]["log_title"] == "story_context"
+    assert "1: Bonjour.\n2: Salut Marie." in calls[0]["prompt"]
+    assert bible["synopsis"] == "Marie opens." and bible["scenes"][0]["lines"] == [1, 2]
+
+
+def test_a_long_video_is_read_in_parts_that_build_on_each_other(monkeypatch, languages):
+    lines = ["Bonjour Marie.", "Le loyer, madame.", "Je suis Bernard."]
+    replies = [
+        {"synopsis": "Part one.",
+         "characters": [character("c1", "Marie", "Marie", "Marie"), character("c2", "The landlord")],
+         "scenes": [{"lines": [1, 2], "summary": "Rent.", "characters": ["c1", "c2"]}], "glossary": []},
+        {"synopsis": "Part two.", "characters": [character("c2", "The landlord", "Bernard", "Bernard")],
+         "scenes": [{"lines": [3, 3], "summary": "Bernard.", "characters": ["c2"]}], "glossary": []},
+        {"synopsis": "The whole video."},
+    ]
+    calls = fake_gpt(monkeypatch, replies)
+    bible = sc.build_story_context(lines, [], 40)
+    assert [c["log_title"] for c in calls] == ["story_context", "story_context", "story_context_synopsis"]
+    assert '"The landlord"' in calls[1]["prompt"] and 'starting at "c3"' in calls[1]["prompt"]
+    assert "Part one." in calls[2]["prompt"] and "Part two." in calls[2]["prompt"]
+    assert bible["synopsis"] == "The whole video."
+    assert [s["lines"] for s in bible["scenes"]] == [[1, 2], [3, 3]]
+    assert bible["characters"][1]["name"] == "Bernard"
+
+
+def test_a_reply_with_a_name_but_no_target_name_is_sent_back(monkeypatch, languages):
+    seen = {}
+
+    def ask(prompt, resp_type=None, valid_def=None, log_title="default"):
+        seen["valid"] = valid_def
+        return {"synopsis": "s", "characters": [], "scenes": [], "glossary": []}
+
+    monkeypatch.setattr(sc, "ask_gpt", ask)
+    sc.build_story_context(["Bonjour."], [], 30000)
+    verdict = seen["valid"]({"synopsis": "s", "characters": [{"id": "c1", "label": "Marie", "name": "Marie"}]})
+    assert verdict["status"] == "error" and "tgt_name" in verdict["message"]

@@ -6,7 +6,11 @@ the story it needs. Spec: docs/superpowers/specs/2026-10-10-story-context-and-se
 """
 import copy
 import json
+import re
 from pathlib import Path
+
+from core.prompts import get_story_context_prompt, get_story_synopsis_prompt
+from core.utils import ask_gpt, check_cancel, rprint
 
 GENDERS = ("male", "female", "unknown")
 TEXT_FIELDS = ("role", "relationships", "speech")
@@ -234,3 +238,83 @@ def chunk_context(bible, first, last, text):
         parts.append("Characters:\n" + "\n".join(_describe(c) for c in characters))
         parts.append(CHARACTER_RULE)
     return "\n".join(parts)
+
+
+DEFAULT_WINDOW = 30000
+
+
+def empty_bible():
+    return {"version": 1, "synopsis": "", "characters": [], "scenes": [], "glossary": []}
+
+
+def numbered(lines, first, last):
+    return "\n".join(f"{n}: {lines[n - 1]}" for n in range(first, last + 1))
+
+
+def windows(lines, limit):
+    """1-based ranges of lines whose numbered text fits in `limit` characters.
+
+    A line longer than `limit` gets a range of its own.
+    """
+    ranges, first, size = [], 1, 0
+    for number, line in enumerate(lines, 1):
+        length = len(f"{number}: {line}\n")
+        if size and size + length > limit:
+            ranges.append((first, number - 1))
+            first, size = number, 0
+        size += length
+    ranges.append((first, len(lines)))
+    return ranges
+
+
+def next_id(bible):
+    numbers = [int(c["id"][1:]) for c in bible["characters"] if re.fullmatch(r"c\d+", c["id"])]
+    return f"c{max(numbers, default=0) + 1}"
+
+
+def _valid_part(first, last, known_ids):
+    def valid(resp):
+        try:
+            validate_bible(resp, first, last, known_ids)
+        except BibleError as e:
+            return {"status": "error", "message": str(e)}
+        return {"status": "success", "message": "Story context completed"}
+    return valid
+
+
+def _valid_synopsis(resp):
+    if isinstance(resp, dict) and isinstance(resp.get("synopsis"), str) and resp["synopsis"].strip():
+        return {"status": "success", "message": "Synopsis completed"}
+    return {"status": "error", "message": "`synopsis` must be a text"}
+
+
+def build_story_context(lines, custom_terms, limit):
+    """The bible of the sentence `lines`, read by the LLM in windows of at most `limit` characters.
+
+    Each window gets the characters and glossary found so far and its reply is
+    merged into them; a last call writes the synopsis of the whole video when
+    there was more than one window.
+    """
+    if not lines:
+        raise ValueError("There are no sentences to build the story context from")
+    bible, synopses = empty_bible(), []
+    parts = windows(lines, limit)
+    for index, (first, last) in enumerate(parts, 1):
+        check_cancel()
+        rprint(f"📖 Reading the story: lines {first}-{last} ({index}/{len(parts)})")
+        known = [c["id"] for c in bible["characters"]]
+        prompt = get_story_context_prompt(numbered(lines, first, last), first, last, bible, custom_terms, next_id(bible))
+        reply = ask_gpt(prompt, resp_type="json", valid_def=_valid_part(first, last, known), log_title="story_context")
+        part = validate_bible(reply, first, last, known)
+        bible, conflicts = merge(bible, part)
+        for conflict in conflicts:
+            rprint(f"[yellow]⚠️ Story context: {conflict}[/yellow]")
+        bible["scenes"] += part["scenes"]
+        synopses.append(part["synopsis"])
+    if len(synopses) == 1:
+        bible["synopsis"] = synopses[0]
+    else:
+        reply = ask_gpt(get_story_synopsis_prompt(synopses), resp_type="json",
+                        valid_def=_valid_synopsis, log_title="story_context_synopsis")
+        bible["synopsis"] = reply["synopsis"].strip()
+    return validate_bible(bible, 1, len(lines))
