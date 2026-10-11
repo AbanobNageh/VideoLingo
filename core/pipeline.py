@@ -40,7 +40,7 @@ DUBBING_STEPS = [
 # These messages are translation keys as well
 REVIEW_TERMINOLOGY = "Terminology is ready for review. Edit `output/log/terminology.json` if needed, then press Resume to start translating."
 INVALID_TERMINOLOGY = "`output/log/terminology.json` can not be read after your edit. Fix it, then press Resume."
-REVIEW_STORY_CONTEXT = "The story context is ready for review. Edit `output/log/story_context.json` if needed, then press Resume to start translating."
+REVIEW_STORY_CONTEXT = "The story context is ready for review. Check the names first: the transcription may have misheard them. Fix how they are written in `tgt_name` and in the aliases' `tgt`. Edit `output/log/story_context.json` if needed, then press Resume to start translating."
 INVALID_STORY_CONTEXT = "`output/log/story_context.json` can not be used after your edit. The reason is in the console. Fix it, then press Resume."
 REVIEW_TRANSLATION = "Translation is ready for review. Edit the `Translation` column of `output/log/translation_results.xlsx` if needed, without changing the `Source` column or the number of rows. Save and close the file, then press Resume."
 INVALID_TRANSLATION = "`output/log/translation_results.xlsx` can not be used after your edit. Keep the rows and the `Source` column as they were, leave no translation empty, and close the file. Then press Resume."

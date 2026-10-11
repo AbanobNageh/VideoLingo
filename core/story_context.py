@@ -32,6 +32,27 @@ def _list(data, key):
     return value
 
 
+def _aliases(aliases, owner):
+    """Aliases as {"src", "tgt"}, one for each `src`; `tgt` is the fixed spelling in subtitles, or None.
+
+    A plain text is an alias without a fixed spelling, such as "Maman", which is
+    translated as a word (bibles of before this format only have those).
+    """
+    result = {}
+    for alias in aliases:
+        if isinstance(alias, str):
+            alias = {"src": alias, "tgt": None}
+        if not isinstance(alias, dict) or not isinstance(alias.get("src"), str):
+            raise BibleError(f"Each alias of {owner} must be a text or an object with a `src`: {alias!r}")
+        tgt = alias.get("tgt")
+        if tgt is not None and not isinstance(tgt, str):
+            raise BibleError(f"`tgt` of the alias {alias['src']!r} of {owner} must be a text or null")
+        src = alias["src"].strip()
+        if src and src not in result:
+            result[src] = {"src": src, "tgt": tgt.strip() if tgt and tgt.strip() else None}
+    return list(result.values())
+
+
 def normalize_character(character):
     """A character with the defaults of its optional fields; raises BibleError."""
     if not isinstance(character, dict):
@@ -51,9 +72,9 @@ def normalize_character(character):
     if not result["name"]:
         result["tgt_name"] = None
     aliases = result.get("aliases") or []
-    if not isinstance(aliases, list) or not all(isinstance(alias, str) for alias in aliases):
-        raise BibleError(f"`aliases` of {result['id']} must be a list of texts")
-    result["aliases"] = list(dict.fromkeys(alias.strip() for alias in aliases if alias.strip()))
+    if not isinstance(aliases, list):
+        raise BibleError(f"`aliases` of {result['id']} must be a list")
+    result["aliases"] = _aliases(aliases, result["id"])
     gender = str(result.get("gender") or "unknown").strip().lower()
     result["gender"] = gender if gender in GENDERS else "unknown"
     for key in TEXT_FIELDS:
@@ -176,7 +197,17 @@ def merge(base, update):
         elif new["name"] is not None and (new["name"], new["tgt_name"]) != (old["name"], old["tgt_name"]):
             conflicts.append(f'{old["id"]} ({old["label"]}): kept "{old["name"]}" → "{old["tgt_name"]}", '
                              f'ignored "{new["name"]}" → "{new["tgt_name"]}"')
-        old["aliases"] += [alias for alias in new["aliases"] if alias not in old["aliases"]]
+        aliases = {alias["src"]: alias for alias in old["aliases"]}
+        for alias in new["aliases"]:
+            known = aliases.get(alias["src"])
+            if known is None:
+                known = aliases[alias["src"]] = dict(alias)
+                old["aliases"].append(known)
+            elif known["tgt"] is None:
+                known["tgt"] = alias["tgt"]
+            elif alias["tgt"] is not None and alias["tgt"] != known["tgt"]:
+                conflicts.append(f'{old["id"]} ({old["label"]}): kept alias "{known["src"]}" → "{known["tgt"]}", '
+                                 f'ignored "{alias["tgt"]}"')
         if new["gender"] != "unknown":
             old["gender"] = new["gender"]
         for key in TEXT_FIELDS:
@@ -204,19 +235,25 @@ CHARACTER_RULE = ("Use the gender, relationships and speech of these characters 
 def derive_terminology(bible, custom_terms):
     """terminology.json of a video with story context: the names, the glossary and the custom terms.
 
-    Aliases are left out: "Maman" is translated as "Mom", not as the name of the
-    character. The chunk context tells the translator who an alias is.
+    Of the aliases, only those of named characters with a fixed spelling become
+    terms: "Maman" is translated as "Mom", not as the name of the character, and
+    the chunk context tells the translator who it is.
     """
-    terms = [{"src": c["name"], "tgt": c["tgt_name"], "note": c["role"] or c["label"]}
-             for c in bible["characters"] if c["name"]]
-    terms += [{"src": g["src"], "tgt": g["tgt"], "note": g["note"]} for g in bible["glossary"]]
+    terms = []
+    for c in bible["characters"]:
+        if c["name"]:
+            terms.append({"src": c["name"], "tgt": c["tgt_name"], "note": c["role"] or c["label"]})
+            terms += [{"src": a["src"], "tgt": a["tgt"], "note": f"Another name of {c['label']}"}
+                      for a in c["aliases"] if a["tgt"]]
+    terms +=[{"src": g["src"], "tgt": g["tgt"], "note": g["note"]} for g in bible["glossary"]]
     return {"theme": bible["synopsis"], "terms": terms + list(custom_terms)}
 
 
 def _describe(character):
     details = [f'name "{character["name"]}" → "{character["tgt_name"]}"' if character["name"] else "never named"]
     if character["aliases"]:
-        details.append("also called " + ", ".join(character["aliases"]))
+        details.append("also called " + ", ".join(
+            f'"{a["src"]}" → "{a["tgt"]}"' if a["tgt"] else a["src"] for a in character["aliases"]))
     if character["gender"] != "unknown":
         details.append(character["gender"])
     details += [f"{key}: {character[key]}" for key in TEXT_FIELDS if character[key]]
@@ -250,7 +287,7 @@ def chunk_context(bible, first, last, text):
     scenes = [s for s in bible["scenes"] if s["lines"][0] <= last and s["lines"][1] >= first]
     present = {i for scene in scenes for i in scene["characters"]}
     characters = [c for c in bible["characters"] if c["id"] in present or (
-        c["name"] and any(_mentions(text, n) for n in (c["name"], *c["aliases"])))]
+        c["name"] and any(_mentions(text, n) for n in (c["name"], *(a["src"] for a in c["aliases"]))))]
     parts = [f"Synopsis: {bible['synopsis']}"]
     if scenes:
         parts.append("Current scene: " + " / ".join(scene["summary"] for scene in scenes))

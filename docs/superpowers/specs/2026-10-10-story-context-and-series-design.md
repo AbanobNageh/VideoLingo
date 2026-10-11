@@ -54,7 +54,7 @@ dubbing in series mode, and comparing local ASR models.
       "label": "Marie Dubois",
       "name": "Marie Dubois",
       "tgt_name": "Marie Dubois",
-      "aliases": ["Marie", "Mme Dubois", "Maman"],
+      "aliases": [{"src": "Marie", "tgt": "Marie"}, {"src": "Mme Dubois", "tgt": "Mrs. Dubois"}, {"src": "Maman", "tgt": null}],
       "gender": "female",
       "role": "Owner of the bakery, Lucas's mother",
       "relationships": "Mother of Lucas (c2); in conflict with her landlord (c3)",
@@ -65,7 +65,7 @@ dubbing in series mode, and comparing local ASR models.
       "label": "The landlord",
       "name": null,
       "tgt_name": null,
-      "aliases": ["monsieur"],
+      "aliases": [],
       "gender": "male",
       "role": "Owns the building of the bakery",
       "relationships": "Pressures Marie (c1) about the rent",
@@ -89,7 +89,7 @@ dubbing in series mode, and comparing local ASR models.
 | `label` | yes | How the bible refers to the character: the name, or a description such as "The landlord". |
 | `name` | no, `null` when never named | The name as spoken in the source language. |
 | `tgt_name` | yes when `name` is set, else `null` | The target-language rendering of the name. Locked once set. |
-| `aliases` | no, default `[]` | Other ways the character is referred to. |
+| `aliases` | no, default `[]` | Other ways the character is referred to, one entry per spelling in the transcript, as `{"src", "tgt"}`. `tgt` is the fixed spelling in subtitles (locked once set), or `null` for words translated as words ("Maman"). A plain text is read as `{"src": text, "tgt": null}`, so older bibles stay valid. Family words and titles that several people are called are not aliases. |
 | `gender` | no, default `"unknown"` | `male`, `female` or `unknown`. |
 | `role`, `relationships`, `speech` | no, default `""` | Free text. |
 
@@ -134,8 +134,9 @@ derived from the bible, never edited by hand:
 - `theme` is the `synopsis`.
 - For each named character: one term with `src` = `name`, `tgt` =
   `tgt_name` and `note` = `role` (or `label` when `role` is empty).
-- Aliases never become terms: an alias such as "Maman" must be translated as
-  "Mom", not replaced by the character's name. Aliases reach the translator
+- For each named character, every alias with a `tgt` is a term (`note`:
+  "Another name of <label>"). Aliases with `tgt: null` never become terms: "Maman"
+  must be translated as "Mom", not replaced by the character's name. They reach the translator
   through the chunk's character context instead (section 2).
 - Each `glossary` entry is a term.
 - The `custom_terms.xlsx` terms are added, as today.
@@ -219,7 +220,7 @@ One function, `merge(base, update)`, used between windows of one video and
 between episodes of a series:
 
 - Characters are matched by `id`. Unknown ids are added as new characters.
-- For an existing character: `aliases` are unioned; `role`,
+- For an existing character: `aliases` are unioned by `src`; an alias `tgt` is locked once set, and only a `null` one can be filled; `role`,
   `relationships`, `speech` and a `gender` other than `unknown` take the new
   value when it is not empty.
 - `name` and `tgt_name` are locked once `name` is set. An update that

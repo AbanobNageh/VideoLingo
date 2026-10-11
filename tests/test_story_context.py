@@ -66,7 +66,7 @@ def test_character_fields_are_normalized():
     ]}, 1, 1)
     marie, robot = result["characters"]
     assert result["synopsis"] == "s"
-    assert marie["gender"] == "female" and marie["aliases"] == ["Maman"] and marie["voice"] == [0.1]
+    assert marie["gender"] == "female" and marie["aliases"] == [{"src": "Maman", "tgt": None}] and marie["voice"] == [0.1]
     assert robot["gender"] == "unknown" and robot["tgt_name"] is None
 
 
@@ -164,7 +164,7 @@ def test_an_unnamed_character_can_be_named_later():
     merged, conflicts = sc.merge(make_bible(), update)
     landlord = merged["characters"][1]
     assert (landlord["name"], landlord["tgt_name"], landlord["label"]) == ("Bernard", "Bernard", "The landlord")
-    assert landlord["aliases"] == ["monsieur", "patron"] and conflicts == []
+    assert [a["src"] for a in landlord["aliases"]] == ["monsieur", "patron"] and conflicts == []
 
 
 def test_empty_values_do_not_erase_known_facts():
@@ -494,3 +494,68 @@ def test_translation_sends_each_chunk_its_story_context(monkeypatch, tmp_path):
     with pytest.raises(FileNotFoundError):  # stops at the timestamps, after every chunk was translated
         translate.translate_all()
     assert "Marie opens the shop." in sent[0] and "asks for rent" in sent[1]
+
+
+# ------------------------------------------------------------------
+# Phase 1.1: aliases with their own spelling, shared aliases, misheard names
+# ------------------------------------------------------------------
+
+def test_aliases_may_carry_their_spelling_and_plain_texts_still_work():
+    result = sc.validate_bible({"synopsis": "s", "characters": [{"id": "c1", "label": "Assane", "aliases": [
+        "Maman", {"src": " Perena ", "tgt": "Perenna"}, {"src": "Maman", "tgt": "Mom"}, {"src": "Lupin", "tgt": " "}]}]}, 1, 1)
+    assert result["characters"][0]["aliases"] == [
+        {"src": "Maman", "tgt": None}, {"src": "Perena", "tgt": "Perenna"}, {"src": "Lupin", "tgt": None}]
+
+
+@pytest.mark.parametrize("alias", [{"tgt": "x"}, {"src": 3}, {"src": "a", "tgt": 5}, 7])
+def test_a_malformed_alias_is_rejected(alias):
+    with pytest.raises(sc.BibleError, match="alias"):
+        sc.validate_bible({"synopsis": "s", "characters": [{"id": "c1", "label": "A", "aliases": [alias]}]}, 1, 1)
+
+
+def spelled_bible():
+    return make_bible(characters=[
+        character("c1", "Assane", "Hassan", "Assane",
+                  aliases=[{"src": "Perena", "tgt": "Perenna"}, "Papa"], role="Thief"),
+        character("c2", "The landlord", aliases=[{"src": "Le Boss", "tgt": "The Boss"}]),
+    ], scenes=[], glossary=[])
+
+
+def test_aliases_with_a_spelling_become_terms_of_named_characters_only():
+    assert sc.derive_terminology(spelled_bible(), [])["terms"] == [
+        {"src": "Hassan", "tgt": "Assane", "note": "Thief"},
+        {"src": "Perena", "tgt": "Perenna", "note": "Another name of Assane"}]
+
+
+def test_chunk_context_finds_and_spells_aliases():
+    context = sc.chunk_context(spelled_bible(), 1, 1, "C'est Perena.")
+    assert '- Assane (c1): name "Hassan" → "Assane"; also called "Perena" → "Perenna", Papa' in context
+
+
+def test_merge_fills_an_alias_spelling_once_and_then_locks_it():
+    base = sc.validate_bible({"synopsis": "", "characters": [character("c1", "A", aliases=["Perena", {"src": "Sernine", "tgt": "Sernine"}])]}, 1, 1)
+    update = sc.validate_bible({"synopsis": "", "characters": [character("c1", "A", aliases=[
+        {"src": "Perena", "tgt": "Perenna"}, {"src": "Sernine", "tgt": "Cernine"}, {"src": "Lupin", "tgt": "Lupin"}])]}, 1, 1)
+    merged, conflicts = sc.merge(base, update)
+    assert merged["characters"][0]["aliases"] == [
+        {"src": "Perena", "tgt": "Perenna"}, {"src": "Sernine", "tgt": "Sernine"}, {"src": "Lupin", "tgt": "Lupin"}]
+    assert len(conflicts) == 1 and "Cernine" in conflicts[0]
+    assert base["characters"][0]["aliases"][0]["tgt"] is None
+
+
+def _prompt_example(prompt):
+    return json.loads(prompt.split("## Output in only JSON format")[1].split("```json\n")[1].split("\n```")[0])
+
+
+def test_the_prompt_asks_for_every_spelling_and_no_shared_aliases(languages):
+    from core.prompts import get_story_context_prompt
+    prompt = get_story_context_prompt("120: Bonjour.", 120, 240, sc.empty_bible(), [], "c1")
+    assert "one entry per spelling" in prompt and "several people" in prompt
+    example = _prompt_example(prompt)
+    assert all(alias["src"] != "Maman" for c in example["characters"] for alias in c["aliases"])
+    assert all(120 <= n <= 240 for scene in example["scenes"] for n in scene["lines"])
+
+
+def test_the_review_message_points_at_misheard_names():
+    from core import pipeline
+    assert "misheard" in pipeline.REVIEW_STORY_CONTEXT and "tgt_name" in pipeline.REVIEW_STORY_CONTEXT

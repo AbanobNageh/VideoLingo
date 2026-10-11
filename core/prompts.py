@@ -386,14 +386,15 @@ STORY_CONTEXT_EXAMPLE = {
     "synopsis": "What these lines are about and what happens, in 2 to 4 sentences.",
     "characters": [
         {"id": "c1", "label": "Marie Dubois", "name": "Marie Dubois", "tgt_name": "Marie Dubois",
-         "aliases": ["Marie", "Maman"], "gender": "female", "role": "Owner of the bakery",
+         "aliases": [{"src": "Marie", "tgt": "Marie"}, {"src": "Mme Dubois", "tgt": "Mrs. Dubois"}],
+         "gender": "female", "role": "Owner of the bakery",
          "relationships": "Neighbour of c2", "speech": "Formal with customers, casual with her son"},
         {"id": "c2", "label": "The neighbour", "name": None, "tgt_name": None, "aliases": [],
          "gender": "male", "role": "Lives above the bakery", "relationships": "Complains to c1 about the noise",
          "speech": "Curt and formal"},
     ],
-    "scenes": [{"lines": [1, 38], "summary": "Marie opens the bakery; the neighbour complains.",
-                "characters": ["c1", "c2"]}],
+    "scenes": [{"lines": [1, 38], "summary": "Marie opens the bakery.", "characters": ["c1"]},
+               {"lines": [39, 80], "summary": "The neighbour complains about the noise.", "characters": ["c1", "c2"]}],
     "glossary": [{"src": "la Boulangerie du Coin", "tgt": "the Corner Bakery", "note": "Marie's shop"}],
 }
 
@@ -404,7 +405,11 @@ def get_story_context_prompt(numbered_lines, first, last, bible, custom_terms, n
     known = json.dumps({"characters": bible["characters"], "glossary": bible["glossary"]},
                        ensure_ascii=False, indent=2)
     terms = "\n".join(f"- {term['src']}: {term['tgt']}" for term in custom_terms) or "(none)"
-    example = json.dumps(STORY_CONTEXT_EXAMPLE, ensure_ascii=False, indent=2)
+    # The example scenes lie within these lines, so that a model copying them does not lose its scenes
+    middle = (first + last) // 2
+    scenes = [dict(STORY_CONTEXT_EXAMPLE["scenes"][0], lines=[first, middle]),
+              dict(STORY_CONTEXT_EXAMPLE["scenes"][1], lines=[min(middle + 1, last), last])]
+    example = json.dumps(dict(STORY_CONTEXT_EXAMPLE, scenes=scenes), ensure_ascii=False, indent=2)
     return f"""
 ## Role
 You are a script supervisor preparing a {src_lang} video for translation into {tgt_lang}. You record its story, characters and terms so that every subtitle can be translated with the right context.
@@ -417,7 +422,7 @@ Read lines {first} to {last} of the transcript below and return:
 4. glossary: names of places, organisations, objects and recurring phrases that must be translated the same way every time (at most 15; no characters, none of the existing terms below)
 
 ## Characters and glossary known from earlier lines
-Reuse their `id` when they appear again. Return a known character only when you add information. Never change a known `name`, `tgt_name` or glossary `tgt`.
+Reuse their `id` when they appear again. Return a known character only when you add information. Never change a known `name`, `tgt_name`, alias `tgt` or glossary `tgt`.
 <known>
 {known}
 </known>
@@ -427,7 +432,8 @@ Reuse their `id` when they appear again. Return a known character only when you 
 - `label`: the name, or when the character is never named a short description in {tgt_lang} such as "The landlord"
 - `name`: the name exactly as written in the transcript, or null when the character is never named. NEVER invent a name
 - `tgt_name`: how to write the name in {tgt_lang} subtitles; null when `name` is null
-- `aliases`: other ways the character is called in the transcript (first name, nickname, title, family word such as "Mom")
+- `aliases`: the other ways the character is called in the transcript (first name, surname alone, nickname, another identity), one entry per spelling as written in the transcript, each as {{"src": the text in the transcript, "tgt": how to write it in {tgt_lang} subtitles}}. Use "tgt": null for words that are translated rather than spelled, such as a nickname that is an ordinary word
+- Never give as an alias a family word or a title that several people are called (such as Mom, Dad, Madam, Sir, Captain), unless in these lines it only ever means this character
 - `gender`: "male", "female", or "unknown" when the transcript does not show it
 - `role`, `relationships` (refer to other characters by id) and `speech` (formal or casual, and how they address whom), in {tgt_lang}
 - An unnamed character is the same as a known one only when it is clearly the same person; when in doubt, create a new character
