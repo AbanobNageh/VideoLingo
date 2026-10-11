@@ -142,7 +142,7 @@ def _ids(value, what, ids):
     return value
 
 
-def _speakers(entries, first, last, ids):
+def validate_speakers(entries, first, last, ids):
     """Who speaks each line, sorted by line; a repeated line keeps its first entry."""
     result = {}
     for entry in entries:
@@ -180,7 +180,7 @@ def validate_bible(data, first, last, known_ids=()):
     result = {**data, "version": data.get("version", 1), "synopsis": synopsis.strip(),
               "characters": characters, "scenes": scenes, "glossary": glossary}
     if "speakers" in data:  # written by the speaker step (core/speakers.py)
-        result["speakers"] = _speakers(_list(data, "speakers"), first, last, set(ids))
+        result["speakers"] = validate_speakers(_list(data, "speakers"), first, last, set(ids))
     return result
 
 

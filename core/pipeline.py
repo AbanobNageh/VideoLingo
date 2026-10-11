@@ -16,7 +16,8 @@ SUBTITLE_STEPS = [
     ("Sentence segmentation using NLP and LLM", (
         "_3_1_split_nlp.split_by_spacy", "_3_2_split_meaning.split_sentences_by_meaning")),
     ("Summarization and multi-step translation", (
-        "_4_1_summarize.get_summary", "pipeline.review_terminology", "_4_2_translate.translate_all",
+        "_4_1_summarize.get_summary", "pipeline.review_terminology", "speakers.detect_speakers",
+        "_4_2_translate.translate_all",
         "pipeline.review_translation")),
     ("Cutting and aligning long subtitles", (
         "_5_split_sub.split_for_sub_main", "_6_gen_sub.align_timestamp_main")),

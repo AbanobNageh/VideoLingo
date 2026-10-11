@@ -194,6 +194,175 @@ def test_the_story_context_prompt_gives_a_voice_over_to_its_character(languages)
     assert "voice-over" in prompt and "narrator" in prompt
 
 
+# ------------------------------------------------------------------
+# The step: pieces, audio, replies, fallback
+# ------------------------------------------------------------------
+
+def test_lines_are_read_in_pieces_of_70():
+    from core import speakers
+    assert speakers.pieces(150) == [(1, 70), (71, 140), (141, 150)]
+    assert speakers.pieces(70) == [(1, 70)]
+
+
+def test_the_audio_of_a_piece_runs_from_a_second_before_to_a_second_after():
+    from core import speakers
+    times = [(0.4, 2.0), (3.0, 5.0), (6.0, 9.5)]
+    assert speakers.audio_window(times, 1, 2) == (0.0, 6.0)
+    assert speakers.audio_window(times, 2, 3) == (2.0, 10.5)
+
+
+@pytest.mark.parametrize("reply", [
+    {"lines": [{"line": 5, "speakers": ["c1"]}]},
+    {"lines": [{"line": 2, "speakers": ["c9"]}]},
+    {"lines": [{"line": 2, "speakers": ["c1", "c2", "c3"]}]},
+    {"lines": "2: c1"},
+    {"speakers": []},
+])
+def test_a_malformed_reply_is_asked_again(reply):
+    from core import speakers
+    assert speakers.valid_reply(1, 3, {"c1", "c2", "c3"})(reply)["status"] == "error"
+
+
+def test_a_reply_gives_every_line_of_the_piece_once():
+    from core import speakers
+    reply = {"lines": [{"line": 3, "speakers": ["c2"], "to": ["c1"]}, {"line": 1, "speakers": ["c1"]},
+                       {"line": 1, "speakers": ["c2"]}]}
+    assert speakers.valid_reply(1, 3, {"c1", "c2"})(reply)["status"] == "success"
+    assert speakers.read_reply(reply, 1, 3, {"c1", "c2"}) == [
+        {"line": 1, "speakers": ["c1"]}, {"line": 2, "speakers": []},
+        {"line": 3, "speakers": ["c2"], "to": ["c1"]}]
+
+
+LINE_COUNT = 150
+
+
+@pytest.fixture
+def episode(monkeypatch, tmp_path, languages):
+    """output/ of a video with story context and 150 lines; the LLM, ffmpeg and timings are faked."""
+    import re
+    from pathlib import Path
+    from core import speakers, story_context as sc
+    monkeypatch.chdir(tmp_path)
+    Path("output/log").mkdir(parents=True)
+    Path("output/audio").mkdir()
+    Path("output/audio/raw.mp3").write_bytes(b"mp3")
+    Path("output/log/split_by_meaning.txt").write_text(
+        "\n".join(f"Ligne {n}." for n in range(1, LINE_COUNT + 1)), encoding="utf-8")
+    sc.write_bible("output/log/story_context.json", make_bible())
+    config = {"speaker_detection": True, "speaker_model": "audio-model", "speaker_reasoning": "low"}
+    monkeypatch.setattr(speakers, "load_key_or", lambda key, default: config.get(key, default))
+    monkeypatch.setattr(speakers, "line_times", lambda lines: [(2.0 * n, 2.0 * n + 1) for n in range(len(lines))])
+    clips = []
+
+    def cut_audio(path, start, end):
+        clips.append((path, start, end))
+        return f"{path} {start}-{end}".encode()
+    monkeypatch.setattr(speakers, "cut_audio", cut_audio)
+    state = SimpleNamespace(config=config, calls=[], clips=clips, fail_audio=None)
+
+    def ask(prompt, resp_type=None, valid_def=None, log_title="default", **kwargs):
+        if state.fail_audio and kwargs.get("audio"):
+            raise state.fail_audio
+        first, last = map(int, re.search(r"For each line from (\d+) to (\d+)", prompt).groups())
+        state.calls.append({"prompt": prompt, "log_title": log_title, **kwargs})
+        reply = {"lines": [{"line": n, "speakers": ["c1" if n % 2 else "c2"]} for n in range(first, last + 1)]}
+        assert valid_def(reply)["status"] == "success"
+        return reply
+    monkeypatch.setattr(speakers, "ask_gpt", ask)
+    return state
+
+
+def _saved_speakers():
+    from core import story_context as sc
+    return sc.read_bible("output/log/story_context.json", LINE_COUNT).get("speakers")
+
+
+def test_each_piece_is_heard_with_its_audio(episode):
+    from core import speakers
+    speakers.detect_speakers()
+    assert [call["model"] for call in episode.calls] == ["audio-model"] * 3
+    assert all(call["reasoning"] == "low" and call["log_title"] == "speakers" for call in episode.calls)
+    assert episode.clips[0] == ("output/audio/raw.mp3", 0.0, 140.0)  # line 70 ends at 139 s
+    assert episode.calls[1]["audio"] == (b"output/audio/raw.mp3 139.0-280.0", "mp3")
+    assert "71 [1.0s]: Ligne 71." in episode.calls[1]["prompt"]
+    saved = _saved_speakers()
+    assert [entry["line"] for entry in saved] == list(range(1, LINE_COUNT + 1))
+    assert saved[0] == {"line": 1, "speakers": ["c1"]}
+
+
+def test_the_next_piece_gets_the_ten_lines_before_it_with_their_speakers(episode):
+    from core import speakers
+    speakers.detect_speakers()
+    prompt = episode.calls[1]["prompt"]
+    assert "61 (c1): Ligne 61." in prompt and "70 (c2): Ligne 70." in prompt
+    assert "60 (c2): Ligne 60." not in prompt
+    assert "start of the video" in episode.calls[0]["prompt"]
+
+
+def test_vocals_are_preferred_over_the_raw_audio(episode):
+    from pathlib import Path
+    from core import speakers
+    Path("output/audio/vocal.mp3").write_bytes(b"vocals")
+    speakers.detect_speakers()
+    assert {clip[0] for clip in episode.clips} == {"output/audio/vocal.mp3"}
+
+
+def test_a_failed_audio_request_is_asked_again_as_text(episode):
+    from core import speakers
+    episode.fail_audio = RuntimeError("audio refused")
+    speakers.detect_speakers()
+    assert len(episode.calls) == 3
+    assert all("audio" not in call and "model" not in call for call in episode.calls)
+    assert "[1.0s]" not in episode.calls[1]["prompt"]
+    assert len(_saved_speakers()) == LINE_COUNT
+
+
+def test_a_stop_during_an_audio_request_stops_the_step(episode):
+    from core import speakers
+    from core.task_runner import StopTask
+    episode.fail_audio = StopTask()
+    with pytest.raises(StopTask):
+        speakers.detect_speakers()
+    assert episode.calls == [] and _saved_speakers() is None
+
+
+@pytest.mark.parametrize("change", ["no model", "no audio file", "no timings"])
+def test_without_audio_every_piece_is_asked_as_text(episode, monkeypatch, change):
+    from pathlib import Path
+    from core import speakers
+    if change == "no model":
+        episode.config["speaker_model"] = ""
+    elif change == "no audio file":
+        Path("output/audio/raw.mp3").unlink()
+    else:
+        monkeypatch.setattr(speakers, "line_times", lambda lines: (_ for _ in ()).throw(ValueError("no match")))
+    speakers.detect_speakers()
+    assert len(episode.calls) == 3 and episode.clips == []
+    assert all("audio" not in call and "model" not in call for call in episode.calls)
+
+
+@pytest.mark.parametrize("case", ["off", "no story context", "speakers exist"])
+def test_the_step_does_nothing(episode, case):
+    from pathlib import Path
+    from core import speakers, story_context as sc
+    if case == "off":
+        episode.config["speaker_detection"] = False
+    elif case == "no story context":
+        Path("output/log/story_context.json").unlink()
+    else:
+        sc.write_bible("output/log/story_context.json", make_bible(speakers=[{"line": 1, "speakers": ["c1"]}]))
+    speakers.detect_speakers()
+    assert episode.calls == []
+
+
+def test_the_step_runs_after_the_review_and_before_the_translation():
+    from core import pipeline
+    calls = [call for _, calls in pipeline.SUBTITLE_STEPS for call in calls]
+    index = calls.index("speakers.detect_speakers")
+    assert calls[index - 1:index + 2] == [
+        "pipeline.review_terminology", "speakers.detect_speakers", "_4_2_translate.translate_all"]
+
+
 def test_merge_keeps_the_speakers_of_the_base():
     from core import story_context as sc
     base = make_bible(speakers=[{"line": 1, "speakers": ["c1"]}])
