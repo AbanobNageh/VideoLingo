@@ -40,16 +40,27 @@ def _episode_table(data):
 
 def _add_episodes(path):
     formats = load_key("allowed_video_formats") + load_key("allowed_audio_formats")
-    with st.form("add_episodes", clear_on_submit=True):
-        files = st.file_uploader(t("Add episodes"), type=formats, accept_multiple_files=True,
-                                 help=t("Video or audio files of the episodes, added in the order of their names"))
+    # A new key after each add gives an empty uploader
+    upload_round = st.session_state.get("_episode_upload_round", 0)
+    files = st.file_uploader(t("Add episodes"), type=formats, accept_multiple_files=True,
+                             help=t("Video or audio files of the episodes, added in the order of their names"),
+                             key=f"episode_files_{upload_round}")
+    count = len(files or [])
+    if st.button(t("Add {count} episodes").replace("{count}", str(count)), disabled=not count,
+                 type="primary", key="series_add_files"):
+        try:
+            for file in sorted(files, key=lambda f: f.name):
+                series.add_episode(path, file.name, file.getbuffer())
+        except Exception as e:
+            st.error(str(e))
+            return
+        st.session_state["_episode_upload_round"] = upload_round + 1
+        st.rerun()
+    with st.form("add_episode_url", clear_on_submit=True):
         url = st.text_input(t("Or a video URL"))
-        if st.form_submit_button(t("Add")):
+        if st.form_submit_button(t("Add")) and url.strip():
             try:
-                for file in sorted(files or [], key=lambda f: f.name):
-                    series.add_episode(path, file.name, file.getbuffer())
-                if url.strip():
-                    series.add_episode_from_url(path, url.strip())
+                series.add_episode_from_url(path, url.strip())
             except Exception as e:
                 st.error(str(e))
                 return
@@ -106,6 +117,8 @@ def _run(path, data, runner, control_panel, single_busy):
     if c2.button(t("Run all pending episodes"), disabled=not pending, key="series_run_all"):
         runner.start(series.episode_steps(path, pending))
         st.rerun()
+    if not pending:
+        st.caption(t("All episodes are done.") if data["episodes"] else t("Add episodes to run them."))
     done = [e["number"] for e in data["episodes"] if e["status"] == "done"]
     if done and not marker:
         with st.expander(t("Run a finished episode again")):

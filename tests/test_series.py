@@ -619,3 +619,33 @@ def test_the_series_page_reports_a_broken_file(series_in_tmp, broken):
     app = _series_page(_english_app())
     assert not app.exception
     assert any(broken in error.value for error in app.error)
+
+
+# ------------------------------------------------------------------
+# Adding episodes from the page
+# ------------------------------------------------------------------
+
+def test_dropped_files_wait_for_a_button_that_counts_them(series_in_tmp):
+    path = series.create_series("Lupin", "fr", "English")
+    app = _series_page(_english_app())
+    assert app.button(key="series_add_files").disabled
+    app.file_uploader[0].set_value([("E02.mkv", b"two", "video/x-matroska"), ("E01.mkv", b"one", "video/x-matroska")])
+    app.run()
+    add = app.button(key="series_add_files")
+    assert not add.disabled and "2" in add.label
+    assert series.load_series(path)["episodes"] == []
+    app = add.click().run()
+    assert not app.exception
+    assert [(e["number"], e["file"]) for e in series.load_series(path)["episodes"]] == [(1, "E01.mkv"), (2, "E02.mkv")]
+    assert app.file_uploader[0].value == [] and not app.button(key="series_run_next").disabled
+
+
+def test_the_run_buttons_say_why_they_are_off(series_in_tmp):
+    path = series.create_series("Lupin", "fr", "English")
+    app = _series_page(_english_app())
+    assert app.button(key="series_run_next").disabled
+    assert any("Add episodes" in caption.value for caption in app.caption)
+    series.add_episode(path, "E01.mkv", b"x")
+    series.set_status(path, 1, "done")
+    app = app.run()
+    assert any("All episodes are done" in caption.value for caption in app.caption)

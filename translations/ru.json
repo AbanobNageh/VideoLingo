@@ -278,5 +278,8 @@
     "A series episode is being processed. Switch to Series to follow it.": "Обрабатывается серия сериала. Переключитесь на «Сериал», чтобы следить за ней.",
     "`output/` holds episode {number} of the series {name}. Finish it there first.": "В `output/` находится серия {number} сериала {name}. Сначала завершите её там.",
     "Episode {number} is in `output/`. Running continues it.": "Серия {number} находится в `output/`. Запуск продолжит её.",
-    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Чтобы изменить библию, редактируйте `{path}` между сериями. Правки, сделанные во время обработки серии, заменяются при её завершении (копия сохраняется в `snapshots/`): во время серии редактируйте её контекст сюжета на паузе для проверки."
+    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Чтобы изменить библию, редактируйте `{path}` между сериями. Правки, сделанные во время обработки серии, заменяются при её завершении (копия сохраняется в `snapshots/`): во время серии редактируйте её контекст сюжета на паузе для проверки.",
+    "Add {count} episodes": "Добавить серии: {count}",
+    "Add episodes to run them.": "Добавьте серии, чтобы обработать их.",
+    "All episodes are done.": "Все серии готовы."
 }

@@ -278,5 +278,8 @@
     "A series episode is being processed. Switch to Series to follow it.": "A series episode is being processed. Switch to Series to follow it.",
     "`output/` holds episode {number} of the series {name}. Finish it there first.": "`output/` holds episode {number} of the series {name}. Finish it there first.",
     "Episode {number} is in `output/`. Running continues it.": "Episode {number} is in `output/`. Running continues it.",
-    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause."
+    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.",
+    "Add {count} episodes": "Add {count} episodes",
+    "Add episodes to run them.": "Add episodes to run them.",
+    "All episodes are done.": "All episodes are done."
 }
