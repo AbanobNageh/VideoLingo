@@ -273,6 +273,10 @@
     "Target name": "Nom traduit",
     "Role": "Rôle",
     "Episode summaries": "Résumés des épisodes",
-    "Edit `{path}` to change the bible. Changes are used from the next episode on.": "Modifiez `{path}` pour changer la bible. Les changements s'appliquent à partir de l'épisode suivant.",
-    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` contient l'épisode {number} de la série {name}. Passez en mode Série pour le poursuivre."
+    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` contient l'épisode {number} de la série {name}. Passez en mode Série pour le poursuivre.",
+    "A single video is being processed. Run the series when it is done.": "Une vidéo unique est en cours de traitement. Traitez la série une fois terminé.",
+    "A series episode is being processed. Switch to Series to follow it.": "Un épisode de série est en cours de traitement. Passez en mode Série pour le suivre.",
+    "`output/` holds episode {number} of the series {name}. Finish it there first.": "`output/` contient l'épisode {number} de la série {name}. Terminez-le d'abord dans cette série.",
+    "Episode {number} is in `output/`. Running continues it.": "L'épisode {number} est dans `output/`. Le traitement le poursuit.",
+    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Modifiez `{path}` entre deux épisodes pour changer la bible. Les modifications faites pendant le traitement d'un épisode sont remplacées à sa fin (une copie est gardée dans `snapshots/`) : pendant un épisode, modifiez son contexte de l'histoire à la pause de relecture."
 }

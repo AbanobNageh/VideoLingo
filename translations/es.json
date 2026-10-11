@@ -273,6 +273,10 @@
     "Target name": "Nombre traducido",
     "Role": "Papel",
     "Episode summaries": "Resúmenes de los episodios",
-    "Edit `{path}` to change the bible. Changes are used from the next episode on.": "Edite `{path}` para cambiar la biblia. Los cambios se usan a partir del siguiente episodio.",
-    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` contiene el episodio {number} de la serie {name}. Cambie a Serie para continuarlo."
+    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` contiene el episodio {number} de la serie {name}. Cambie a Serie para continuarlo.",
+    "A single video is being processed. Run the series when it is done.": "Se está procesando un solo vídeo. Procese la serie cuando termine.",
+    "A series episode is being processed. Switch to Series to follow it.": "Se está procesando un episodio de una serie. Cambie a Serie para seguirlo.",
+    "`output/` holds episode {number} of the series {name}. Finish it there first.": "`output/` contiene el episodio {number} de la serie {name}. Termínelo allí primero.",
+    "Episode {number} is in `output/`. Running continues it.": "El episodio {number} está en `output/`. Al procesar, se continúa.",
+    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Edite `{path}` entre episodios para cambiar la biblia. Los cambios hechos mientras se procesa un episodio se reemplazan al terminarlo (se guarda una copia en `snapshots/`): durante un episodio, edite su contexto de la historia en la pausa de revisión."
 }

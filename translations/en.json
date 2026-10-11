@@ -273,6 +273,10 @@
     "Target name": "Target name",
     "Role": "Role",
     "Episode summaries": "Episode summaries",
-    "Edit `{path}` to change the bible. Changes are used from the next episode on.": "Edit `{path}` to change the bible. Changes are used from the next episode on.",
-    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` holds episode {number} of the series {name}. Switch to Series to continue it."
+    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.",
+    "A single video is being processed. Run the series when it is done.": "A single video is being processed. Run the series when it is done.",
+    "A series episode is being processed. Switch to Series to follow it.": "A series episode is being processed. Switch to Series to follow it.",
+    "`output/` holds episode {number} of the series {name}. Finish it there first.": "`output/` holds episode {number} of the series {name}. Finish it there first.",
+    "Episode {number} is in `output/`. Running continues it.": "Episode {number} is in `output/`. Running continues it.",
+    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause."
 }

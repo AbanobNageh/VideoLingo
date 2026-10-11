@@ -273,6 +273,10 @@
     "Target name": "譯名",
     "Role": "角色",
     "Episode summaries": "分集梗概",
-    "Edit `{path}` to change the bible. Changes are used from the next episode on.": "如需修改設定集，請編輯 `{path}`。修改從下一集開始生效。",
-    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` 中是劇集 {name} 的第 {number} 集。請切換到劇集模式繼續。"
+    "`output/` holds episode {number} of the series {name}. Switch to Series to continue it.": "`output/` 中是劇集 {name} 的第 {number} 集。請切換到劇集模式繼續。",
+    "A single video is being processed. Run the series when it is done.": "正在處理單個影片。完成後再處理劇集。",
+    "A series episode is being processed. Switch to Series to follow it.": "正在處理劇集的一集。請切換到劇集模式查看進度。",
+    "`output/` holds episode {number} of the series {name}. Finish it there first.": "`output/` 中是劇集 {name} 的第 {number} 集。請先在該劇集中完成它。",
+    "Episode {number} is in `output/`. Running continues it.": "第 {number} 集在 `output/` 中。執行時將繼續處理它。",
+    "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "如需修改設定集，請在兩集之間編輯 `{path}`。在某一集處理期間所做的修改會在該集完成時被取代（副本儲存在 `snapshots/` 中）：處理期間請在審閱暫停時編輯該集的故事上下文。"
 }

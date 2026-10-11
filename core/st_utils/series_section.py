@@ -73,20 +73,32 @@ def _renumber(path, data):
             st.rerun()
 
 
-def _run(path, data, runner, control_panel):
+def _run(path, data, runner, control_panel, single_busy):
     if runner.is_active or runner.is_done:
-        marker = series.active_episode()
-        if marker:
-            st.caption(f"{t('Episode')} {marker['episode']}")
         control_panel("_series_runner")
+        return
+    if single_busy:
+        st.warning(t("A single video is being processed. Run the series when it is done."))
         return
     if series.output_holds_single_video():
         st.warning(t("`output/` holds a single video. Archive it before running the series."))
         if st.button(t("Archive it"), key="series_archive_single"):
-            cleanup()
+            try:
+                cleanup()
+            except Exception as e:
+                st.error(str(e))
+                return
             st.rerun()
         return
+    marker = series.active_episode()
+    if marker and Path(marker["series"]) != path.resolve():
+        st.warning(t("`output/` holds episode {number} of the series {name}. Finish it there first.")
+                   .replace("{number}", str(marker["episode"])).replace("{name}", Path(marker["series"]).name))
+        return
     pending = series.pending_episodes(data)
+    if marker:
+        st.info(t("Episode {number} is in `output/`. Running continues it.").replace("{number}", str(marker["episode"])))
+        pending = [marker["episode"]] + [number for number in pending if number != marker["episode"]]
     c1, c2 = st.columns(2)
     if c1.button(t("Run next episode"), disabled=not pending, key="series_run_next"):
         runner.start(series.episode_steps(path, pending[:1]))
@@ -95,7 +107,7 @@ def _run(path, data, runner, control_panel):
         runner.start(series.episode_steps(path, pending))
         st.rerun()
     done = [e["number"] for e in data["episodes"] if e["status"] == "done"]
-    if done:
+    if done and not marker:
         with st.expander(t("Run a finished episode again")):
             number = st.selectbox(t("Episode"), done, key="rerun_number")
             if st.button(t("Run again"), key="series_rerun"):
@@ -104,7 +116,11 @@ def _run(path, data, runner, control_panel):
 
 
 def _bible_view(path):
-    bible = series.read_series_bible(path / "bible.json")
+    try:
+        bible = series.read_series_bible(path / "bible.json")
+    except (OSError, ValueError) as e:
+        st.error(f"{path / 'bible.json'}: {e}")
+        return
     with st.expander(t("Story bible")):
         st.markdown(f"**{t('Characters')}**")
         if bible["characters"]:
@@ -113,11 +129,14 @@ def _bible_view(path):
         st.markdown(f"**{t('Episode summaries')}**")
         for e in bible["episodes"]:
             st.markdown(f"**{t('Episode')} {e['number']}**: {e['summary']}")
-        st.caption(t("Edit `{path}` to change the bible. Changes are used from the next episode on.")
+        st.caption(t("Edit `{path}` between episodes to change the bible. Edits made while an episode runs are "
+                     "replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its "
+                     "story context at the review pause.")
                    .replace("{path}", str(Path(path) / "bible.json")))
 
 
-def series_page(runner, control_panel):
+def series_page(runner, control_panel, single_busy=False):
+    """`single_busy`: a single video is being processed, so no episode may start."""
     st.header(t("Series"))
     names = series.list_series()
     with st.expander(t("New series"), expanded=not names):
@@ -126,10 +145,14 @@ def series_page(runner, control_panel):
         return
     name = st.selectbox(t("Series"), names, key="series_name")
     path = Path(series.SERIES_ROOT) / name
-    data = series.load_series(path)
+    try:
+        data = series.load_series(path)
+    except (OSError, ValueError) as e:
+        st.error(f"{path / 'series.json'}: {e}")
+        return
     st.caption(f"{data['source_language']} → {data['target_language']}")
     _episode_table(data)
     _add_episodes(path)
     _renumber(path, data)
-    _run(path, data, runner, control_panel)
+    _run(path, data, runner, control_panel, single_busy)
     _bible_view(path)

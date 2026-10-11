@@ -13,7 +13,7 @@ from pathlib import Path
 from core import story_context as sc
 from core._1_ytdlp import (GENERATED_AUDIO_NAMES, GENERATED_VIDEO_NAMES, download_video_ytdlp,
                            sanitize_filename, write_input_manifest)
-from core.utils import load_key, update_key
+from core.utils import load_key, rprint, update_key
 from core.utils.models import _3_2_SPLIT_BY_MEANING, _4_1_STORY_CONTEXT
 from core.utils.onekeycleanup import cleanup
 
@@ -29,6 +29,10 @@ FINISH_LABEL = "Add the episode to the series"
 
 class SeriesError(ValueError):
     """A series action that can not be done; the message says why."""
+
+
+class StatusKept(SeriesError):
+    """A series error after which the episode keeps its status (it did not run, or it is done)."""
 
 
 def series_dir(name):
@@ -147,6 +151,10 @@ def renumber_episode(path, old, new):
         raise SeriesError("Episode numbers start at 1")
     if any(other["number"] == new for other in data["episodes"]):
         raise SeriesError(f"Episode {new} already exists")
+    done = [other["number"] for other in data["episodes"] if other["status"] == "done"]
+    if done and new < max(done):
+        raise SeriesError(f"Episode {new} would come before episode {max(done)}, which is done: "
+                          "an episode joins the bible only after the episodes before it")
     episode_dir(path, old).rename(episode_dir(path, new))
     episode["number"] = new
     save_series(path, data)
@@ -191,16 +199,24 @@ def prepare_episode(path, number):
     files there.
     """
     path = Path(path)
-    data = load_series(path)
+    data = _readable(load_series, path, path / "series.json")
+    bible = _readable(read_series_bible, path / "bible.json")
     episode = _episode(data, number)
     waiting = [e["number"] for e in data["episodes"] if e["number"] < number and e["status"] != "done"]
     if waiting:
-        raise SeriesError(f"Episode {number} runs after episodes {', '.join(map(str, waiting))} are done")
+        raise StatusKept(f"Episode {number} runs after episodes {', '.join(map(str, waiting))} are done")
     marker = {"series": str(path.resolve()), "episode": number}
-    if active_episode() != marker:
-        output = Path(OUTPUT)
-        if output.is_dir() and any(output.iterdir()):
-            raise SeriesError("output/ holds another video or episode; archive it before running this episode")
+    fresh = active_episode() != marker
+    output = Path(OUTPUT)
+    if fresh and output.is_dir() and any(output.iterdir()):
+        raise StatusKept("output/ holds another video or episode; archive it before running this episode")
+    # The bible the episode starts from: bible.json as it is now, until its story context is built.
+    # An episode that already joined the bible keeps the snapshot from before its first run.
+    before = _before(path, number)
+    contributed = any(e["number"] == number for e in bible["episodes"])
+    if not before.exists() or (not contributed and not Path(_4_1_STORY_CONTEXT).exists()):
+        write_series_bible(before, bible)
+    if fresh:
         output.mkdir(exist_ok=True)
         name = episode["file"]
         if name.lower() in GENERATED_AUDIO_NAMES | GENERATED_VIDEO_NAMES:
@@ -212,10 +228,15 @@ def prepare_episode(path, number):
         Path(EPISODE_MARKER).write_text(json.dumps(marker), encoding="utf-8")
     update_key("whisper.language", data["source_language"])
     update_key("target_language", data["target_language"])
-    before = _before(path, number)
-    if not before.exists():
-        shutil.copyfile(path / "bible.json", before)
     set_status(path, number, "running")
+
+
+def _readable(read, arg, file=None):
+    """read(arg), or StatusKept naming the file when it can not be read."""
+    try:
+        return read(arg)
+    except (OSError, ValueError) as e:
+        raise StatusKept(f"{file or arg}: {e}") from e
 
 
 def episode_context(marker):
@@ -236,10 +257,14 @@ def finish_episode(path, number):
     path = Path(path)
     data = load_series(path)
     episode = _episode(data, number)
+    locked = _locked_files()
+    if locked:
+        raise SeriesError(f"Close these files, then run episode {number} again: {', '.join(locked)}")
     lines = sc.read_lines(_3_2_SPLIT_BY_MEANING)
     context = sc.read_bible(_4_1_STORY_CONTEXT, len(lines))
     if not any(e["status"] == "done" and e["number"] > number for e in data["episodes"]):
         before = read_series_bible(_before(path, number))
+        _set_aside_edits(path, number, before)
         known = {c["id"] for c in before["characters"]}
         characters = [c if c["id"] in known else {**c, "first_episode": number} for c in context["characters"]]
         summary = {"number": number, "title": Path(episode["file"]).stem, "summary": context["synopsis"]}
@@ -248,14 +273,51 @@ def finish_episode(path, number):
         bible = {**before, "characters": characters, "glossary": context["glossary"], "episodes": episodes}
         write_series_bible(path / "bible.json", bible)
         write_series_bible(path / "snapshots" / f"E{number:02d}.json", bible)
-    cleanup(video_dir=str(episode_dir(path, number) / "output"))
+    archive = episode_dir(path, number) / "output"
+    cleanup(video_dir=str(archive))
     set_status(path, number, "done")
+    left = sorted(str(f) for f in Path(OUTPUT).rglob("*") if f.is_file())
+    if left:
+        raise StatusKept(f"Episode {number} is done, but these files are still in output/: {', '.join(left)}. "
+                         f"Move them into {archive}")
+
+
+def _locked_files():
+    """Files in output/ that another program holds open (Excel, a player), so they can not be moved."""
+    locked = []
+    for file in sorted(Path(OUTPUT).rglob("*")):
+        if file.is_file():
+            try:
+                with open(file, "ab"):
+                    pass
+            except PermissionError:
+                locked.append(str(file))
+    return locked
+
+
+def _set_aside_edits(path, number, before):
+    """bible.json edited while the episode ran is about to be replaced: keep a copy and say so."""
+    file = path / "bible.json"
+    if not file.exists():
+        return
+    try:
+        current = read_series_bible(file)
+        if current == before or any(e["number"] == number for e in current["episodes"]):
+            return
+    except (OSError, ValueError):
+        pass
+    kept = path / "snapshots" / f"E{number:02d}_replaced.json"
+    shutil.copyfile(file, kept)
+    rprint(f"[yellow]⚠️ {file} was edited while episode {number} ran. "
+           f"It is replaced by the bible of the episode; the edited file is kept as {kept}[/yellow]")
 
 
 def _guarded(path, number, step):
     """Run one step of an episode; a failed or stopped step marks the episode failed."""
     try:
         step()
+    except StatusKept:
+        raise
     except BaseException:
         set_status(path, number, "failed")
         raise

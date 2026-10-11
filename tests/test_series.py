@@ -395,3 +395,227 @@ def test_single_video_mode_points_at_a_series_episode_in_output(series_in_tmp):
     app = AppTest.from_file(ROOT / "st.py", default_timeout=60).run()
     assert not app.exception
     assert any("Lupin" in info.value and "2" in info.value for info in app.info)
+
+
+# ------------------------------------------------------------------
+# Final review fixes
+# ------------------------------------------------------------------
+
+def _no_subtitle_steps(monkeypatch, steps=()):
+    import core.pipeline as pipeline
+    monkeypatch.setattr(pipeline, "get_steps", lambda stage: list(steps))
+
+
+def _one_character(n):
+    return [{"id": f"c{n}", "label": f"P{n}", "name": f"P{n}", "tgt_name": f"P{n}"}]
+
+
+def _done_episodes(path, *numbers):
+    for n in numbers:
+        series.prepare_episode(path, n)
+        _finish_episode_files(_one_character(n), f"Ep {n}.")
+        series.finish_episode(path, n)
+
+
+def _write_marker(path, number):
+    Path(series.EPISODE_MARKER).parent.mkdir(parents=True, exist_ok=True)
+    Path(series.EPISODE_MARKER).write_text(json.dumps({"series": str(Path(path).resolve()), "episode": number}),
+                                           encoding="utf-8")
+
+
+def test_a_refused_rerun_leaves_a_done_episode_done(workdir, monkeypatch):
+    _no_subtitle_steps(monkeypatch)
+    path = _series_with_episodes("a.mkv")
+    series.set_status(path, 1, "done")
+    os.makedirs("output")
+    Path("output/other.mp4").write_bytes(b"x")
+    runner = _run(series.episode_steps(path, [1]))
+    assert runner.state == "error" and "output" in runner.error_msg
+    assert series.load_series(path)["episodes"][0]["status"] == "done"
+
+
+def test_a_waiting_episode_stays_pending_when_refused(workdir, monkeypatch):
+    _no_subtitle_steps(monkeypatch)
+    path = _series_with_episodes("a.mkv", "b.mkv")
+    assert _run(series.episode_steps(path, [2])).state == "error"
+    assert [e["status"] for e in series.load_series(path)["episodes"]] == ["pending", "pending"]
+
+
+def test_a_refused_later_episode_keeps_its_place_in_the_bible(workdir, monkeypatch):
+    path = _series_with_episodes("E01.mkv", "E02.mkv")
+    _done_episodes(path, 1, 2)
+    before = (path / "bible.json").read_text(encoding="utf-8")
+    series.prepare_episode(path, 1)
+    series.set_status(path, 1, "failed")  # the run of episode 1 again was stopped
+    _no_subtitle_steps(monkeypatch)
+    assert _run(series.episode_steps(path, [2])).state == "error"
+    assert series.load_series(path)["episodes"][1]["status"] == "done"
+    _finish_episode_files(_one_character(9), "Again.")
+    series.finish_episode(path, 1)
+    assert (path / "bible.json").read_text(encoding="utf-8") == before
+
+
+def test_an_unreadable_series_bible_stops_the_episode_before_output(workdir):
+    path = _series_with_episodes("a.mkv")
+    (path / "bible.json").write_text('{"characters": [}', encoding="utf-8")
+    with pytest.raises(series.SeriesError, match="bible.json"):
+        series.prepare_episode(path, 1)
+    assert not Path("output").exists() and not (path / "snapshots/E01_before.json").exists()
+    assert series.load_series(path)["episodes"][0]["status"] == "pending"
+
+
+def test_edits_between_two_tries_of_an_episode_reach_it(workdir):
+    path = _series_with_episodes("a.mkv")
+    series.prepare_episode(path, 1)
+    series.set_status(path, 1, "failed")  # stopped before its bible step
+    edited = {**series.empty_series_bible(),
+              "characters": [{"id": "c1", "label": "Assane", "name": "Hassan", "tgt_name": "Assane"}]}
+    series.write_series_bible(path / "bible.json", edited)
+    series.prepare_episode(path, 1)
+    assert series.episode_context(series.active_episode())["base"]["characters"][0]["tgt_name"] == "Assane"
+
+
+def test_bible_edits_made_while_an_episode_runs_are_kept_aside(workdir):
+    path = _series_with_episodes("E01.mkv")
+    series.prepare_episode(path, 1)
+    _finish_episode_files(_one_character(1), "One.")  # its story context is built
+    edited = {**series.empty_series_bible(),
+              "characters": [{"id": "c5", "label": "X", "name": "X", "tgt_name": "Y"}]}
+    series.write_series_bible(path / "bible.json", edited)
+    series.prepare_episode(path, 1)  # resumed after its bible step: it keeps the bible it started from
+    assert series.episode_context(series.active_episode())["base"]["characters"] == []
+    series.finish_episode(path, 1)
+    kept = series.read_series_bible(path / "snapshots/E01_replaced.json")
+    assert kept["characters"][0]["tgt_name"] == "Y"
+    assert [c["id"] for c in series.read_series_bible(path / "bible.json")["characters"]] == ["c1"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing")
+def test_a_file_open_elsewhere_stops_the_finish_before_anything_moves(workdir):
+    import ctypes
+    path = _series_with_episodes("E01.mkv")
+    series.prepare_episode(path, 1)
+    _finish_episode_files(_one_character(1), "One.")
+    locked = Path("output/log/translation_results.xlsx")
+    locked.write_bytes(b"x")
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    # Open for reading and let others only read, as Excel does with an open workbook
+    handle = kernel32.CreateFileW(str(locked.resolve()), 0x80000000, 1, None, 3, 0x80, None)
+    try:
+        with pytest.raises(series.SeriesError, match="translation_results.xlsx"):
+            series.finish_episode(path, 1)
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+    assert Path("output/E01.mkv").exists() and series.active_episode() is not None
+    assert series.read_series_bible(path / "bible.json") == series.empty_series_bible()
+    series.finish_episode(path, 1)
+    assert series.load_series(path)["episodes"][0]["status"] == "done"
+
+
+def test_files_left_in_output_after_the_finish_are_reported(workdir, monkeypatch):
+    path = _series_with_episodes("E01.mkv")
+    _no_subtitle_steps(monkeypatch, [("Translate", lambda: _finish_episode_files(_one_character(1), "One."))])
+    monkeypatch.setattr(series, "cleanup", lambda video_dir: None)  # moves nothing
+    runner = _run(series.episode_steps(path, [1]))
+    assert runner.state == "error" and "trans.srt" in runner.error_msg
+    assert series.load_series(path)["episodes"][0]["status"] == "done"
+
+
+def test_an_episode_can_not_be_renumbered_before_a_done_episode(workdir):
+    path = _series_with_episodes("a.mkv", "b.mkv", "c.mkv")
+    series.renumber_episode(path, 2, 5)
+    series.set_status(path, 1, "done")
+    series.set_status(path, 3, "done")
+    with pytest.raises(series.SeriesError, match="3"):
+        series.renumber_episode(path, 5, 2)
+    series.renumber_episode(path, 5, 4)
+
+
+def _english_app():
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(ROOT / "st.py", default_timeout=60)
+    app.session_state["_display_language"] = "en"
+    return app
+
+
+def _series_page(app):
+    app.run()
+    return app.radio(key="mode").set_value("series").run()
+
+
+def test_the_page_offers_only_the_episode_in_output(series_in_tmp):
+    path = series.create_series("Lupin", "fr", "English")
+    series.add_episode(path, "E01.mkv", b"x")
+    series.add_episode(path, "E02.mkv", b"x")
+    series.set_status(path, 1, "done")
+    series.set_status(path, 2, "failed")
+    _write_marker(path, 2)
+    app = _series_page(_english_app())
+    assert not app.exception
+    assert not app.button(key="series_run_next").disabled
+    assert "rerun_number" not in [box.key for box in app.selectbox]
+    assert any("2" in info.value and "output" in info.value for info in app.info)
+
+
+def test_the_page_does_not_run_while_another_series_episode_is_in_output(series_in_tmp):
+    lupin = series.create_series("Lupin", "fr", "English")
+    series.add_episode(lupin, "E01.mkv", b"x")
+    dark = series.create_series("Dark", "de", "English")
+    series.add_episode(dark, "E01.mkv", b"x")
+    _write_marker(lupin, 1)
+    app = _series_page(_english_app())
+    app = app.selectbox(key="series_name").set_value("Dark").run()
+    assert not app.exception
+    assert "series_run_next" not in [button.key for button in app.button]
+    assert any("Lupin" in warning.value for warning in app.warning)
+
+
+def test_the_series_page_waits_while_a_single_video_runs(series_in_tmp):
+    from core.task_runner import TaskRunner
+    path = series.create_series("Lupin", "fr", "English")
+    series.add_episode(path, "E01.mkv", b"x")
+    busy = TaskRunner()
+    busy.state = "paused"
+    app = _english_app()
+    app.session_state["_text_runner"] = busy
+    app = _series_page(app)
+    assert not app.exception
+    assert "series_run_next" not in [button.key for button in app.button]
+    assert "series_archive_single" not in [button.key for button in app.button]
+
+
+def test_single_video_mode_waits_while_a_series_episode_runs(series_in_tmp):
+    from core.task_runner import TaskRunner
+    busy = TaskRunner()
+    busy.state = "running"
+    app = _english_app()
+    app.session_state["_series_runner"] = busy
+    app.run()
+    assert not app.exception
+    assert any("Switch to Series" in info.value for info in app.info)
+
+
+def test_the_progress_of_a_series_run_names_the_episode(series_in_tmp):
+    from core.task_runner import TaskRunner
+    path = series.create_series("Lupin", "fr", "English")
+    series.add_episode(path, "E01.mkv", b"x")
+    series.add_episode(path, "E02.mkv", b"x")
+    series.set_status(path, 1, "done")
+    _write_marker(path, 2)
+    busy = TaskRunner()
+    busy.state, busy.current_step, busy.total_steps, busy.current_label = "paused", 3, 9, series.PREPARE_LABEL
+    app = _english_app()
+    app.session_state["_series_runner"] = busy
+    app = _series_page(app)
+    assert not app.exception
+    assert any("Episode 2" in warning.value for warning in app.warning)
+
+
+@pytest.mark.parametrize("broken", ["bible.json", "series.json"])
+def test_the_series_page_reports_a_broken_file(series_in_tmp, broken):
+    path = series.create_series("Lupin", "fr", "English")
+    (path / broken).write_text("{", encoding="utf-8")
+    app = _series_page(_english_app())
+    assert not app.exception
+    assert any(broken in error.value for error in app.error)

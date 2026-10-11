@@ -54,6 +54,9 @@ def _task_control_panel(runner_key: str):
         else ""
     )
 
+    if runner_key == "_series_runner" and (episode := series.active_episode()):
+        step_text = f"{t('Episode')} {episode['episode']} · {step_text}"
+
     if runner.is_active:
         if runner.state == "paused":
             st.warning(f"⏸️ {t('Paused')} {step_text}")
@@ -371,7 +374,11 @@ def main():
     mode = st.radio(t("Mode"), list(modes), format_func=modes.get, horizontal=True, key="mode")
     if mode == "series":
         from core.st_utils.series_section import series_page
-        series_page(_get_runner("_series_runner"), _task_control_panel)
+        single_busy = _get_runner("_text_runner").is_active or _get_runner("_audio_runner").is_active
+        series_page(_get_runner("_series_runner"), _task_control_panel, single_busy)
+        return
+    if _get_runner("_series_runner").is_active:
+        st.info(t("A series episode is being processed. Switch to Series to follow it."))
         return
     episode = series.active_episode()
     if episode:
