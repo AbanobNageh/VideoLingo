@@ -374,21 +374,26 @@ def _valid_synopsis(resp):
     return {"status": "error", "message": "`synopsis` must be a text"}
 
 
-def build_story_context(lines, custom_terms, limit):
+def build_story_context(lines, custom_terms, limit, base=None, previously=()):
     """The bible of the sentence `lines`, read by the LLM in windows of at most `limit` characters.
 
     Each window gets the characters and glossary found so far and its reply is
     merged into them; a last call writes the synopsis of the whole video when
-    there was more than one window.
+    there was more than one window. `base` is the bible of a series whose
+    characters and glossary the build starts from; `previously` tells the LLM
+    what happened in earlier episodes.
     """
     if not lines:
         raise ValueError("There are no sentences to build the story context from")
     bible, synopses = empty_bible(), []
+    if base:
+        bible.update(characters=copy.deepcopy(base["characters"]), glossary=copy.deepcopy(base["glossary"]))
     parts = windows(lines, limit)
     for index, (first, last) in enumerate(parts, 1):
         check_cancel()
         rprint(f"📖 Reading the story: lines {first}-{last} ({index}/{len(parts)})")
-        prompt = get_story_context_prompt(numbered(lines, first, last), first, last, bible, custom_terms, next_id(bible))
+        prompt = get_story_context_prompt(numbered(lines, first, last), first, last, bible, custom_terms,
+                                          next_id(bible), previously)
         reply = ask_gpt(prompt, resp_type="json", valid_def=_valid_part(first, last, bible), log_title="story_context")
         part = _read_part(reply, first, last, bible)
         bible, conflicts = merge(bible, part)
@@ -410,17 +415,18 @@ def save_terminology(bible, custom_terms):
         json.dump(derive_terminology(bible, custom_terms), f, ensure_ascii=False, indent=4)
 
 
-def summarize(custom_terms):
+def summarize(custom_terms, base=None, previously=()):
     """The summary step with story context: the bible, then terminology.json derived from it.
 
-    An existing bible is kept, so the edits of a review survive a retry.
+    An existing bible is kept, so the edits of a review survive a retry. `base`
+    and `previously` come from the series of an episode (see build_story_context).
     """
     lines = read_lines(_3_2_SPLIT_BY_MEANING)
     if os.path.exists(_4_1_STORY_CONTEXT):
         bible = read_bible(_4_1_STORY_CONTEXT, len(lines))
     else:
         limit = int(load_key_or("story_context_window", DEFAULT_WINDOW))
-        bible = build_story_context(lines, custom_terms, limit)
+        bible = build_story_context(lines, custom_terms, limit, base, previously)
         write_bible(_4_1_STORY_CONTEXT, bible)
     save_terminology(bible, custom_terms)
     rprint(f"💾 Story context saved to → `{_4_1_STORY_CONTEXT}`")

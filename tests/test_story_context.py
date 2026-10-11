@@ -559,3 +559,44 @@ def test_the_prompt_asks_for_every_spelling_and_no_shared_aliases(languages):
 def test_the_review_message_points_at_misheard_names():
     from core import pipeline
     assert "misheard" in pipeline.REVIEW_STORY_CONTEXT and "tgt_name" in pipeline.REVIEW_STORY_CONTEXT
+
+
+# ------------------------------------------------------------------
+# Phase 2: a bible built on a series
+# ------------------------------------------------------------------
+
+def test_an_episode_builds_on_the_bible_of_the_series(monkeypatch, languages):
+    base = {**make_bible(scenes=[]), "episodes": [{"number": 1, "title": "E01", "summary": "Old."}]}
+    calls = fake_gpt(monkeypatch, [{"synopsis": "Episode two.", "characters": [character("c3", "Lucas", "Lucas", "Lucas")],
+                                    "scenes": [{"lines": [1, 1], "summary": "Lucas.", "characters": ["c1", "c3"]}],
+                                    "glossary": []}])
+    bible = sc.build_story_context(["Salut Lucas."], [], 30000, base=base,
+                                   previously=["Episode 1 (E01): Marie opens a bakery."])
+    assert [c["id"] for c in bible["characters"]] == ["c1", "c2", "c3"]
+    assert bible["glossary"] == base["glossary"] and bible["synopsis"] == "Episode two."
+    assert "episodes" not in bible and bible["scenes"][0]["characters"] == ["c1", "c3"]
+    assert 'starting at "c3"' in calls[0]["prompt"]
+    assert "## Earlier episodes" in calls[0]["prompt"] and "Marie opens a bakery." in calls[0]["prompt"]
+
+
+def test_a_single_video_prompt_has_no_earlier_episodes(languages):
+    from core.prompts import get_story_context_prompt
+    plain = get_story_context_prompt("1: a", 1, 1, sc.empty_bible(), [], "c1")
+    assert "Earlier episodes" not in plain
+    assert get_story_context_prompt("1: a", 1, 1, sc.empty_bible(), [], "c1", previously=()) == plain
+
+
+def test_summarize_passes_the_series_base_on(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("output/log")
+    Path("config.yaml").write_text("story_context: false\n", encoding="utf-8")
+    Path("output/log/split_by_meaning.txt").write_text("Salut.\n", encoding="utf-8")
+    seen = {}
+
+    def build(lines, custom_terms, limit, base=None, previously=()):
+        seen.update(base=base, previously=previously)
+        return sc.validate_bible({"synopsis": "s"}, 1, 1)
+
+    monkeypatch.setattr(sc, "build_story_context", build)
+    sc.summarize([], base=make_bible(), previously=["x"])
+    assert seen["base"]["synopsis"] == "Marie runs a bakery." and seen["previously"] == ["x"]

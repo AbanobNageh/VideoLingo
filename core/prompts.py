@@ -399,7 +399,7 @@ STORY_CONTEXT_EXAMPLE = {
 }
 
 
-def get_story_context_prompt(numbered_lines, first, last, bible, custom_terms, next_id):
+def get_story_context_prompt(numbered_lines, first, last, bible, custom_terms, next_id, previously=()):
     src_lang = get_source_language()
     tgt_lang = load_key("target_language")
     known = json.dumps({"characters": bible["characters"], "glossary": bible["glossary"]},
@@ -410,6 +410,10 @@ def get_story_context_prompt(numbered_lines, first, last, bible, custom_terms, n
     scenes = [dict(STORY_CONTEXT_EXAMPLE["scenes"][0], lines=[first, middle]),
               dict(STORY_CONTEXT_EXAMPLE["scenes"][1], lines=[min(middle + 1, last), last])]
     example = json.dumps(dict(STORY_CONTEXT_EXAMPLE, scenes=scenes), ensure_ascii=False, indent=2)
+    earlier = ""
+    if previously:
+        earlier = ("## Earlier episodes\nThese lines are an episode of a series. What happened before:\n"
+                   + "\n".join(f"- {text}" for text in previously) + "\n\n")
     return f"""
 ## Role
 You are a script supervisor preparing a {src_lang} video for translation into {tgt_lang}. You record its story, characters and terms so that every subtitle can be translated with the right context.
@@ -421,7 +425,7 @@ Read lines {first} to {last} of the transcript below and return:
 3. scenes: consecutive stretches of these lines that belong together (same place, time or conversation), each with a one-sentence summary in {tgt_lang} and the ids of the characters present
 4. glossary: names of places, organisations, objects and recurring phrases that must be translated the same way every time (at most 15; no characters, none of the existing terms below)
 
-## Characters and glossary known from earlier lines
+{earlier}## Characters and glossary known from earlier lines
 Reuse their `id` when they appear again. Return a known character only when you add information. Never change a known `name`, `tgt_name`, alias `tgt` or glossary `tgt`.
 <known>
 {known}
