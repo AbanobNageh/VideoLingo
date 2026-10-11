@@ -112,6 +112,65 @@ def get_sentence_timestamps(df_words, df_sentences):
 
     return time_stamp_list
 
+# ------------
+# speaker names: `[Name] ` before a subtitle whose speaker changes
+# ------------
+
+def speaker_prefixes(row_times, line_times, line_speakers, names):
+    """The `[Name] ` each subtitle row starts with, or "".
+
+    A row takes the speaker of the sentence line whose time span holds the row's
+    midpoint (else of the nearest line); `line_speakers` maps 1-based lines to
+    their speaker ids. A name is shown when the speaker changes; a row without a
+    speaker or with two shows none, and the next row with one speaker shows it again.
+    """
+    prefixes, previous = [], None
+    for start, end in row_times:
+        middle = (start + end) / 2
+        line = 1 + min(range(len(line_times)),
+                       key=lambda i: max(line_times[i][0] - middle, middle - line_times[i][1], 0))
+        ids = line_speakers.get(line, [])
+        speaker = ids[0] if len(ids) == 1 else None
+        prefixes.append(f"[{names[speaker]}] " if speaker and speaker != previous else "")
+        previous = speaker
+    return prefixes
+
+def _speaker_bible():
+    """The story context and its sentence lines when it says who speaks, else None."""
+    if not os.path.exists(_4_1_STORY_CONTEXT):
+        return None
+    from core import story_context as sc
+    lines = sc.read_lines(_3_2_SPLIT_BY_MEANING)
+    bible = sc.read_bible(_4_1_STORY_CONTEXT, len(lines))
+    return (bible, lines) if bible.get("speakers") else None
+
+def _speaker_name(character):
+    return character["tgt_name"] or character["label"]
+
+def add_speaker_names(df_text, df_translate):
+    """`df_translate` with `[Name] ` before the translations, when speaker names are on and known."""
+    found = _speaker_bible() if load_key_or("speaker_names", False) else None
+    if not found:
+        return df_translate
+    bible, lines = found
+    line_times = get_sentence_timestamps(df_text, pd.DataFrame({'Source': lines}))
+    row_times = get_sentence_timestamps(df_text, df_translate)
+    names = {c["id"]: _speaker_name(c) for c in bible["characters"]}
+    speakers = {entry["line"]: entry["speakers"] for entry in bible["speakers"]}
+    prefixes = speaker_prefixes(row_times, line_times, speakers, names)
+    return df_translate.assign(Translation=[p + t for p, t in zip(prefixes, df_translate['Translation'])])
+
+def speaker_name_prefixes():
+    """Every `[Name] ` the translated subtitles may start with, for the steps that need their plain text."""
+    try:
+        found = _speaker_bible()
+    except (OSError, ValueError):
+        return set()
+    return {f"[{_speaker_name(c)}] " for c in found[0]["characters"]} if found else set()
+
+def strip_speaker_name(text, prefixes):
+    return next((text[len(prefix):] for prefix in prefixes if text.startswith(prefix)), text)
+
 def align_timestamp(df_text, df_translate, subtitle_output_configs: list, output_dir: str, for_display: bool = True):
     """Align timestamps and add a new timestamp column to df_translate"""
     df_trans_time = df_translate.copy()
@@ -178,6 +237,7 @@ def align_timestamp_main():
     df_text['text'] = df_text['text'].str.strip('"').str.strip()
     df_translate = pd.read_excel(_5_SPLIT_SUB)
     df_translate['Translation'] = df_translate['Translation'].apply(clean_translation)
+    df_translate = add_speaker_names(df_text, df_translate)  # not in the subtitles for dubbing below
     
     align_timestamp(df_text, df_translate, SUBTITLE_OUTPUT_CONFIGS, _OUTPUT_DIR)
     console.print(Panel("[bold green]🎉📝 Subtitles generation completed! Please check in the `output` folder 👀[/bold green]"))

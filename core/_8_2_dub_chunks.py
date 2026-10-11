@@ -1,6 +1,7 @@
 import datetime
 import re
 import pandas as pd
+from core._6_gen_sub import speaker_name_prefixes, strip_speaker_name
 from core._8_1_audio_task import time_diff_seconds
 from core.asr_backend.audio_preprocess import get_audio_duration
 from core.tts_backend.estimate_duration import init_estimator, estimate_duration
@@ -153,11 +154,12 @@ def gen_dub_chunks():
     content_lines = []
     ori_content_lines = []
     
-    # Process translated subtitles
+    # Process translated subtitles, without the speaker names they may show
+    prefixes = speaker_name_prefixes()
     for block in content.strip().split('\n\n'):
         lines = [line.strip() for line in block.split('\n') if line.strip()]
         if len(lines) >= 3:
-            text = ' '.join(lines[2:])
+            text = strip_speaker_name(' '.join(lines[2:]), prefixes)
             text = clean_line(text)
             content_lines.append(text)
             

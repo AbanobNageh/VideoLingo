@@ -390,6 +390,101 @@ def test_a_chunk_without_speakers_has_the_context_of_before():
     assert "Who speaks" not in plain and sc.SPEAKER_RULE not in plain
 
 
+# ------------------------------------------------------------------
+# Speaker names in the subtitles
+# ------------------------------------------------------------------
+
+def test_a_name_is_shown_when_the_speaker_changes():
+    from core._6_gen_sub import speaker_prefixes
+    lines = [(0, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12)]
+    speakers = {1: ["c1"], 2: ["c1"], 3: ["c2"], 4: [], 5: ["c2"], 6: ["c1", "c2"]}
+    names = {"c1": "Marie", "c2": "The landlord"}
+    rows = [(0, 1), (1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12)]
+    assert speaker_prefixes(rows, lines, speakers, names) == [
+        "[Marie] ", "", "", "[The landlord] ", "", "[The landlord] ", ""]
+
+
+def test_a_row_between_two_lines_takes_the_nearest_line():
+    from core._6_gen_sub import speaker_prefixes
+    lines = [(0, 2), (10, 12)]
+    speakers = {1: ["c1"], 2: ["c2"]}
+    names = {"c1": "Marie", "c2": "Paul"}
+    assert speaker_prefixes([(2.2, 3), (8, 9.5)], lines, speakers, names) == ["[Marie] ", "[Paul] "]
+
+
+@pytest.fixture
+def subtitles(monkeypatch, tmp_path):
+    """output/ of a translated video with speakers, ready for the subtitle step."""
+    from pathlib import Path
+    import pandas as pd
+    import core._6_gen_sub as gen_sub
+    from core import story_context as sc
+    monkeypatch.chdir(tmp_path)
+    Path("output/log").mkdir(parents=True)
+    words = [("Bonjour", 0, 1), ("Marie.", 1, 2), ("Le", 3, 3.5), ("loyer.", 3.5, 4), ("Non.", 5, 6),
+             ("Jamais.", 7, 8)]
+    pd.DataFrame(words, columns=["text", "start", "end"]).to_excel("output/log/cleaned_chunks.xlsx", index=False)
+    Path("output/log/split_by_meaning.txt").write_text("Bonjour Marie.\nLe loyer.\nNon.\nJamais.", encoding="utf-8")
+    pd.DataFrame({"Source": ["Bonjour", "Marie.", "Le loyer.", "Non.", "Jamais."],
+                  "Translation": ["Hello", "Marie.", "The rent.", "No.", "Never."]}).to_excel(
+        "output/log/translation_results_for_subtitles.xlsx", index=False)
+    pd.DataFrame({"Source": ["Bonjour Marie.", "Le loyer.", "Non.", "Jamais."],
+                  "Translation": ["Hello Marie.", "The rent.", "No.", "Never."]}).to_excel(
+        "output/log/translation_results_remerged.xlsx", index=False)
+    bible = make_bible(speakers=[{"line": 1, "speakers": ["c2"]}, {"line": 2, "speakers": ["c1"]},
+                                 {"line": 3, "speakers": ["c1"]}, {"line": 4, "speakers": []}])
+    sc.write_bible("output/log/story_context.json", bible)
+    config = {"speaker_names": True}
+    monkeypatch.setattr(gen_sub, "load_key_or", lambda key, default: config.get(key, default))
+    return config
+
+
+def _subtitle_texts(path):
+    import re
+    from pathlib import Path
+    blocks = re.split(r"\n\s*\n", Path(path).read_text(encoding="utf-8").strip())
+    return [block.split("\n")[2] for block in blocks]
+
+
+def test_the_translated_subtitles_show_the_speaker_names(subtitles):
+    import core._6_gen_sub as gen_sub
+    gen_sub.align_timestamp_main()
+    assert _subtitle_texts("output/trans.srt") == ["[The landlord] Hello", "Marie.", "[Marie] The rent.", "No.",
+                                                   "Never."]
+    assert _subtitle_texts("output/src_trans.srt")[2] == "Le loyer."
+    assert "[Marie] The rent." in open("output/src_trans.srt", encoding="utf-8").read()
+    assert _subtitle_texts("output/trans_src.srt")[2] == "[Marie] The rent."
+    assert "[" not in open("output/src.srt", encoding="utf-8").read()
+    assert "[" not in open("output/audio/trans_subs_for_audio.srt", encoding="utf-8").read()
+
+
+def test_without_speaker_names_the_subtitles_are_plain(subtitles):
+    import core._6_gen_sub as gen_sub
+    subtitles["speaker_names"] = False
+    gen_sub.align_timestamp_main()
+    assert _subtitle_texts("output/trans.srt") == ["Hello", "Marie.", "The rent.", "No.", "Never."]
+
+
+@pytest.fixture
+def dub_chunks():
+    import core._8_2_dub_chunks as module  # reads config.yaml when imported, so before the move into tmp_path
+    return module
+
+
+def test_dubbing_reads_the_subtitles_without_the_speaker_names(dub_chunks, subtitles, monkeypatch):
+    import pandas as pd
+    import core._6_gen_sub as gen_sub
+    gen_sub.align_timestamp_main()
+    pd.DataFrame({"text": ["Hello Marie.", "The rent.", "No.", "Never."]}).to_excel(
+        "output/log/tts_tasks.xlsx", index=False)
+    monkeypatch.setattr(dub_chunks, "_8_1_AUDIO_TASK", "output/log/tts_tasks.xlsx")
+    monkeypatch.setattr(dub_chunks, "analyze_subtitle_timing_and_speed", lambda df: df)
+    monkeypatch.setattr(dub_chunks, "process_cutoffs", lambda df: df)
+    dub_chunks.gen_dub_chunks()
+    lines = pd.read_excel("output/log/tts_tasks.xlsx")["lines"].tolist()
+    assert lines[0] == "['Hello', 'Marie.']" and lines[1] == "['The rent.']"
+
+
 def test_merge_keeps_the_speakers_of_the_base():
     from core import story_context as sc
     base = make_bible(speakers=[{"line": 1, "speakers": ["c1"]}])
