@@ -1,4 +1,5 @@
 import pandas as pd
+import json
 import os
 import re
 from rich.panel import Panel
@@ -116,16 +117,22 @@ def get_sentence_timestamps(df_words, df_sentences):
 # speaker names: `[Name] ` before a subtitle whose speaker changes
 # ------------
 
-def speaker_prefixes(row_times, line_times, line_speakers, names):
+SPEAKER_NAMES_FILE = "output/log/speaker_names.json"  # the names the subtitles carry, for dubbing to remove
+
+def speaker_prefixes(row_times, line_times, line_speakers, names, texts=None):
     """The `[Name] ` each subtitle row starts with, or "".
 
     A row takes the speaker of the sentence line whose time span holds the row's
     midpoint (else of the nearest line); `line_speakers` maps 1-based lines to
     their speaker ids. A name is shown when the speaker changes; a row without a
     speaker or with two shows none, and the next row with one speaker shows it again.
+    An empty row of `texts` shows no name and leaves it to the next row.
     """
     prefixes, previous = [], None
-    for start, end in row_times:
+    for row, (start, end) in enumerate(row_times):
+        if texts is not None and not str(texts[row]).strip():
+            prefixes.append("")
+            continue
         middle = (start + end) / 2
         line = 1 + min(range(len(line_times)),
                        key=lambda i: max(line_times[i][0] - middle, middle - line_times[i][1], 0))
@@ -151,22 +158,26 @@ def add_speaker_names(df_text, df_translate):
     """`df_translate` with `[Name] ` before the translations, when speaker names are on and known."""
     found = _speaker_bible() if load_key_or("speaker_names", False) else None
     if not found:
+        if os.path.exists(SPEAKER_NAMES_FILE):
+            os.remove(SPEAKER_NAMES_FILE)
         return df_translate
     bible, lines = found
     line_times = get_sentence_timestamps(df_text, pd.DataFrame({'Source': lines}))
     row_times = get_sentence_timestamps(df_text, df_translate)
     names = {c["id"]: _speaker_name(c) for c in bible["characters"]}
     speakers = {entry["line"]: entry["speakers"] for entry in bible["speakers"]}
-    prefixes = speaker_prefixes(row_times, line_times, speakers, names)
+    prefixes = speaker_prefixes(row_times, line_times, speakers, names, list(df_translate['Translation']))
+    with open(SPEAKER_NAMES_FILE, 'w', encoding='utf-8') as f:
+        json.dump(sorted(set(prefixes) - {""}), f, ensure_ascii=False, indent=2)
     return df_translate.assign(Translation=[p + t for p, t in zip(prefixes, df_translate['Translation'])])
 
 def speaker_name_prefixes():
-    """Every `[Name] ` the translated subtitles may start with, for the steps that need their plain text."""
+    """Every `[Name] ` the translated subtitles start with, for the steps that need their plain text."""
     try:
-        found = _speaker_bible()
+        with open(SPEAKER_NAMES_FILE, encoding='utf-8') as f:
+            return set(json.load(f))
     except (OSError, ValueError):
         return set()
-    return {f"[{_speaker_name(c)}] " for c in found[0]["characters"]} if found else set()
 
 def strip_speaker_name(text, prefixes):
     return next((text[len(prefix):] for prefix in prefixes if text.startswith(prefix)), text)

@@ -66,8 +66,14 @@ def test_the_cache_of_an_audio_request_matches_model_and_audio(fake_client):
     ask("m1", b"other clip")
     ask("m2", b"abc")
     assert len(calls) == 3
-    module.ask_gpt("Who speaks?", resp_type="json", log_title="speakers")  # the text request is another one
+    module.ask_gpt("Who speaks?", resp_type="json", log_title="speakers", model="m1", audio=(b"abc", "mp3"),
+                   reasoning="high")
+    assert len(calls) == 4  # another reasoning effort is asked again
+    module.ask_gpt("Who speaks?", resp_type="json", log_title="speakers", model="m1", audio=(b"abc", "mp3"),
+                   reasoning="high")
     assert len(calls) == 4
+    module.ask_gpt("Who speaks?", resp_type="json", log_title="speakers")  # the text request is another one
+    assert len(calls) == 5
 
 
 def test_a_text_request_is_still_answered_from_the_cache(fake_client):
@@ -150,8 +156,27 @@ def test_a_character_removed_at_a_review_but_still_speaking_is_named_in_the_erro
     from core import story_context as sc
     bible = make_bible(speakers=[{"line": 1, "speakers": ["c3"]}])
     bible["characters"] = bible["characters"][:2]
-    with pytest.raises(sc.BibleError, match="c3"):
+    with pytest.raises(sc.BibleError, match="c3") as error:
         sc.validate_bible(bible, 1, 6)
+    assert "delete the `speakers` section" in str(error.value)
+
+
+def test_a_blank_line_dropped_between_chunks_keeps_the_numbering(monkeypatch, tmp_path):
+    from pathlib import Path
+    import core._4_2_translate as translate
+    from core import story_context as sc
+    monkeypatch.chdir(tmp_path)
+    Path("output/log").mkdir(parents=True)
+    Path("output/log/split_by_meaning.txt").write_text("Un.\nDeux.\n\nTrois.\nQuatre.", encoding="utf-8")
+    monkeypatch.setattr(translate, "_3_2_SPLIT_BY_MEANING", "output/log/split_by_meaning.txt")
+    chunks = translate.split_chunks_by_chars(chunk_size=600, max_i=2)
+    assert chunks == ["Un.\nDeux.", "Trois.", "Quatre."]  # the blank line 3 is in no chunk
+    sc.write_bible("output/log/story_context.json",
+                   make_bible(speakers=[{"line": 4, "speakers": ["c3"]}, {"line": 5, "speakers": ["c1"]}]))
+    first, second, third = translate.chunk_summary_prompts(chunks, "theme")
+    assert "Who speaks" not in first
+    assert "Who speaks (line numbers as in the subtitles):\n1: Paul\n" in second
+    assert "Who speaks (line numbers as in the subtitles):\n1: Marie\n" in third
 
 
 @pytest.fixture
@@ -236,11 +261,12 @@ def test_a_reply_gives_every_line_of_the_piece_once():
 def test_empty_ids_in_a_reply_are_left_out_instead_of_asking_again():
     from core import speakers
     reply = {"lines": [{"line": 1, "speakers": ["c1", ""], "to": ["", "c2"]}, {"line": 2, "speakers": ["c1", []]},
-                       {"line": 3, "speakers": None, "to": None}]}
-    assert speakers.valid_reply(1, 3, {"c1", "c2"})(reply)["status"] == "success"
-    assert speakers.read_reply(reply, 1, 3, {"c1", "c2"}) == [
-        {"line": 1, "speakers": ["c1"], "to": ["c2"]}, {"line": 2, "speakers": ["c1"]},
-        {"line": 3, "speakers": []}]
+                       {"line": 3, "speakers": None, "to": None}, {"line": 4, "speakers": [""]}]}
+    assert speakers.valid_reply(1, 4, {"c1", "c2"})(reply)["status"] == "success"
+    # "c1 and someone" is not c1 alone: the line has an unknown speaker
+    assert speakers.read_reply(reply, 1, 4, {"c1", "c2"}) == [
+        {"line": 1, "speakers": [], "to": ["c2"]}, {"line": 2, "speakers": []},
+        {"line": 3, "speakers": []}, {"line": 4, "speakers": []}]
 
 
 LINE_COUNT = 150
@@ -268,9 +294,11 @@ def episode(monkeypatch, tmp_path, languages):
         clips.append((path, start, end))
         return f"{path} {start}-{end}".encode()
     monkeypatch.setattr(speakers, "cut_audio", cut_audio)
-    state = SimpleNamespace(config=config, calls=[], clips=clips, fail_audio=None)
+    state = SimpleNamespace(config=config, calls=[], clips=clips, fail_audio=None, audio_attempts=0)
 
     def ask(prompt, resp_type=None, valid_def=None, log_title="default", **kwargs):
+        if kwargs.get("audio"):
+            state.audio_attempts += 1
         if state.fail_audio and kwargs.get("audio"):
             raise state.fail_audio
         first, last = map(int, re.search(r"For each line from (\d+) to (\d+)", prompt).groups())
@@ -325,6 +353,29 @@ def test_a_failed_audio_request_is_asked_again_as_text(episode):
     assert all("audio" not in call and "model" not in call for call in episode.calls)
     assert "[1.0s]" not in episode.calls[1]["prompt"]
     assert len(_saved_speakers()) == LINE_COUNT
+    assert episode.audio_attempts == 1  # the next pieces are not tried with audio again
+
+
+def test_an_empty_speakers_section_is_detected_again(episode):
+    from core import speakers, story_context as sc
+    sc.write_bible("output/log/story_context.json", make_bible(speakers=[]))
+    speakers.detect_speakers()
+    assert len(episode.calls) == 3
+
+
+def test_a_video_without_characters_is_not_sent(episode):
+    from core import speakers, story_context as sc
+    sc.write_bible("output/log/story_context.json", make_bible(characters=[], scenes=[]))
+    speakers.detect_speakers()
+    assert episode.calls == [] and _saved_speakers() is None
+
+
+def test_speaker_detection_without_story_context_says_so(episode, capsys):
+    from pathlib import Path
+    from core import speakers
+    Path("output/log/story_context.json").unlink()
+    speakers.detect_speakers()
+    assert "story context" in capsys.readouterr().out.lower()
 
 
 def test_a_stop_during_an_audio_request_stops_the_step(episode):
@@ -422,6 +473,13 @@ def test_a_row_between_two_lines_takes_the_nearest_line():
     assert speaker_prefixes([(2.2, 3), (8, 9.5)], lines, speakers, names) == ["[Marie] ", "[Paul] "]
 
 
+def test_an_empty_subtitle_gets_no_name_and_the_next_one_does():
+    from core._6_gen_sub import speaker_prefixes
+    lines = [(0, 4)]
+    assert speaker_prefixes([(0, 1), (1, 2), (2, 3)], lines, {1: ["c1"]}, {"c1": "Marie"},
+                            texts=["", "Hello", "again"]) == ["", "[Marie] ", ""]
+
+
 @pytest.fixture
 def subtitles(monkeypatch, tmp_path):
     """output/ of a translated video with speakers, ready for the subtitle step."""
@@ -484,7 +542,11 @@ def dub_chunks():
 def test_dubbing_reads_the_subtitles_without_the_speaker_names(dub_chunks, subtitles, monkeypatch):
     import pandas as pd
     import core._6_gen_sub as gen_sub
+    from core import story_context as sc
     gen_sub.align_timestamp_main()
+    bible = sc.read_bible("output/log/story_context.json", 4)
+    bible["characters"][1]["label"] = "The owner"  # renamed after the subtitles were made
+    sc.write_bible("output/log/story_context.json", bible)
     pd.DataFrame({"text": ["Hello Marie.", "The rent.", "No.", "Never."]}).to_excel(
         "output/log/tts_tasks.xlsx", index=False)
     monkeypatch.setattr(dub_chunks, "_8_1_AUDIO_TASK", "output/log/tts_tasks.xlsx")

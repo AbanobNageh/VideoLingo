@@ -19,7 +19,8 @@ from core.utils.decorator import except_handler
 LOCK = Lock()
 GPT_LOG_FOLDER = 'output/gpt_log'
 
-def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_title="default", audio=None):
+def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_title="default", audio=None,
+                reasoning=None):
     """`audio` is the SHA-1 of the audio sent with the prompt, if any."""
     with LOCK:
         logs = []
@@ -31,12 +32,13 @@ def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_
         entry = {"model": model, "prompt": prompt, "resp_content": resp_content, "resp_type": resp_type, "resp": resp, "message": message}
         if audio:
             entry["audio"] = audio
+            entry["reasoning"] = reasoning
         logs.append(entry)
         with open(file, 'w', encoding='utf-8') as f:
             json.dump(logs, f, ensure_ascii=False, indent=4)
 
-def _load_cache(prompt, resp_type, log_title, model=None, audio=None):
-    """The cached reply of the prompt; a request with audio must also match its model and audio."""
+def _load_cache(prompt, resp_type, log_title, model=None, audio=None, reasoning=None):
+    """The cached reply of the prompt; a request with audio must also match its model, audio and reasoning."""
     with LOCK:
         file = os.path.join(GPT_LOG_FOLDER, f"{log_title}.json")
         if os.path.exists(file):
@@ -44,7 +46,7 @@ def _load_cache(prompt, resp_type, log_title, model=None, audio=None):
                 for item in json.load(f):
                     if item["prompt"] != prompt or item["resp_type"] != resp_type or item.get("audio") != audio:
                         continue
-                    if audio is None or item["model"] == model:
+                    if audio is None or (item["model"], item.get("reasoning")) == (model, reasoning):
                         return item["resp"]
         return False
 
@@ -123,7 +125,7 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, mode
     model = model or load_key("api.model")
     audio_hash = hashlib.sha1(audio[0]).hexdigest() if audio else None
     # check cache
-    cached = _load_cache(prompt, resp_type, log_title, model, audio_hash)
+    cached = _load_cache(prompt, resp_type, log_title, model, audio_hash, reasoning)
     if cached:
         rprint("use cache response")
         return cached
@@ -156,7 +158,7 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, mode
         try:
             resp = parse_json_response(resp_content)
         except ValueError as e:
-            _save_cache(model, prompt, resp_content, resp_type, None, log_title="error", message=str(e), audio=audio_hash)
+            _save_cache(model, prompt, resp_content, resp_type, None, log_title="error", message=str(e), audio=audio_hash, reasoning=reasoning)
             raise
     else:
         resp = resp_content
@@ -165,10 +167,10 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, mode
     if valid_def:
         valid_resp = valid_def(resp)
         if valid_resp['status'] != 'success':
-            _save_cache(model, prompt, resp_content, resp_type, resp, log_title="error", message=valid_resp['message'], audio=audio_hash)
+            _save_cache(model, prompt, resp_content, resp_type, resp, log_title="error", message=valid_resp['message'], audio=audio_hash, reasoning=reasoning)
             raise ValueError(f"❎ API response error: {valid_resp['message']}")
 
-    _save_cache(model, prompt, resp_content, resp_type, resp, log_title=log_title, audio=audio_hash)
+    _save_cache(model, prompt, resp_content, resp_type, resp, log_title=log_title, audio=audio_hash, reasoning=reasoning)
     return resp
 
 

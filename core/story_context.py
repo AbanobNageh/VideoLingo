@@ -180,7 +180,10 @@ def validate_bible(data, first, last, known_ids=()):
     result = {**data, "version": data.get("version", 1), "synopsis": synopsis.strip(),
               "characters": characters, "scenes": scenes, "glossary": glossary}
     if "speakers" in data:  # written by the speaker step (core/speakers.py)
-        result["speakers"] = validate_speakers(_list(data, "speakers"), first, last, set(ids))
+        try:
+            result["speakers"] = validate_speakers(_list(data, "speakers"), first, last, set(ids))
+        except BibleError as e:
+            raise BibleError(f"{e}. Fix it, or delete the `speakers` section to detect the speakers again") from None
     return result
 
 

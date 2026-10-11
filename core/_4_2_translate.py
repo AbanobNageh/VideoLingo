@@ -6,7 +6,7 @@ from core.translate_lines import translate_lines
 from core._4_1_summarize import search_things_to_note_in_prompt
 from core._8_1_audio_task import check_len_then_trim
 from core._6_gen_sub import align_timestamp
-from core.story_context import chunk_context, read_bible
+from core.story_context import chunk_context, read_bible, read_lines
 from core.utils import *
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
@@ -45,12 +45,15 @@ def get_after_content(chunks, chunk_index):
 def chunk_summary_prompts(chunks, theme_prompt):
     if not os.path.exists(_4_1_STORY_CONTEXT):
         return [theme_prompt] * len(chunks)
-    bible = read_bible(_4_1_STORY_CONTEXT, sum(len(chunk.split('\n')) for chunk in chunks))
-    prompts, first = [], 1
+    lines = read_lines(_3_2_SPLIT_BY_MEANING)
+    bible = read_bible(_4_1_STORY_CONTEXT, len(lines))
+    prompts, done = [], 0
     for chunk in chunks:
-        last = first + len(chunk.split('\n')) - 1
+        while done < len(lines) and not lines[done].strip():  # a blank line between two chunks is in neither
+            done += 1
+        first, last = done + 1, done + len(chunk.split('\n'))
         prompts.append(chunk_context(bible, first, last, chunk))
-        first = last + 1
+        done = last
     return prompts
 
 # 🔍 Translate a single chunk

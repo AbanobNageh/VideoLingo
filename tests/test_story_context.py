@@ -448,6 +448,7 @@ def test_each_chunk_gets_the_story_context_of_its_lines(monkeypatch, tmp_path):
     import core._4_2_translate as translate
     monkeypatch.chdir(tmp_path)
     os.makedirs("output/log")
+    Path("output/log/split_by_meaning.txt").write_text("Bonjour.\nOui.\nLe loyer.\nNon.", encoding="utf-8")
     sc.write_bible("output/log/story_context.json", make_bible())
     first, second = translate.chunk_summary_prompts(["Bonjour.\nOui.", "Le loyer.\nNon."], "theme")
     assert "Marie opens the shop." in first and "asks for rent" not in first

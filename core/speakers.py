@@ -53,11 +53,23 @@ def line_times(lines):
     return get_sentence_timestamps(df_words, pd.DataFrame({'Source': lines}))
 
 
+_EMPTY_IDS = ("", None, [])
+
+
 def _tidy(entries):
-    """The entries of a reply without the empty ids a model writes for "someone unknown" ("", [], null)."""
-    def ids(value):
-        return [i for i in value if i not in ("", None, [])] if isinstance(value, list) else value if value else []
-    return [{**entry, "speakers": ids(entry.get("speakers")), "to": ids(entry.get("to"))}
+    """The entries of a reply without the empty ids a model writes for "someone unknown" ("", [], null).
+
+    A line whose speakers include someone unknown has unknown speakers: ["c1", ""]
+    is not c1 alone.
+    """
+    def speakers(value):
+        if not isinstance(value, list):
+            return value if value else []
+        return [] if any(i in _EMPTY_IDS for i in value) else value
+
+    def to(value):
+        return [i for i in value if i not in _EMPTY_IDS] if isinstance(value, list) else value if value else []
+    return [{**entry, "speakers": speakers(entry.get("speakers")), "to": to(entry.get("to"))}
             if isinstance(entry, dict) else entry for entry in entries]
 
 
@@ -81,7 +93,10 @@ def read_reply(resp, first, last, ids):
 
 
 def _ask_piece(bible, lines, first, last, decided, audio):
-    """The speakers of lines `first`..`last`; `audio` = (source, line times, model, reasoning) or None."""
+    """The speakers of lines `first`..`last`, and whether the request with audio failed.
+
+    `audio` = (source, line times, model, reasoning), or None to ask without audio.
+    """
     ids = {c["id"] for c in bible["characters"]}
     scenes = [s["summary"] for s in bible["scenes"] if s["lines"][0] <= last and s["lines"][1] >= first]
     previous = [(e["line"], lines[e["line"] - 1], ", ".join(e["speakers"])) for e in decided[-PREVIOUS_LINES:]]
@@ -95,16 +110,16 @@ def _ask_piece(bible, lines, first, last, decided, audio):
             reply = ask_gpt(get_speaker_prompt(bible["characters"], scenes, previous, piece, True), resp_type="json",
                             valid_def=valid, log_title="speakers", model=model, audio=(clip, "mp3"),
                             reasoning=reasoning)
-            return read_reply(reply, first, last, ids)
+            return read_reply(reply, first, last, ids), False
         except StopTask:
             raise
         except Exception as e:
             rprint(f"[yellow]⚠️ Speakers of lines {first}-{last}: the request with audio failed ({e}). "
-                   f"Asking again without audio.[/yellow]")
+                   f"This and the next lines are decided without audio.[/yellow]")
     piece = [(n, lines[n - 1], None) for n in range(first, last + 1)]
     reply = ask_gpt(get_speaker_prompt(bible["characters"], scenes, previous, piece, False), resp_type="json",
                     valid_def=valid, log_title="speakers")
-    return read_reply(reply, first, last, ids)
+    return read_reply(reply, first, last, ids), bool(audio)
 
 
 def _audio_settings(lines):
@@ -129,14 +144,20 @@ def _audio_settings(lines):
 def detect_speakers():
     """The `speakers` section of story_context.json, when speaker detection is on.
 
-    An existing section is kept (a retry costs nothing); delete it to detect again.
+    An existing section is kept (a retry costs nothing); delete it, or empty it, to detect again.
     """
-    if not load_key_or("speaker_detection", False) or not os.path.exists(_4_1_STORY_CONTEXT):
+    if not load_key_or("speaker_detection", False):
+        return
+    if not os.path.exists(_4_1_STORY_CONTEXT):
+        rprint("[yellow]⚠️ Speaker detection needs the story context: turn on Story context to use it[/yellow]")
         return
     lines = read_lines(_3_2_SPLIT_BY_MEANING)
     bible = read_bible(_4_1_STORY_CONTEXT, len(lines))
-    if "speakers" in bible:
+    if bible.get("speakers"):
         rprint(f"🗣️ Speakers are already in `{_4_1_STORY_CONTEXT}`")
+        return
+    if not bible["characters"]:
+        rprint("🗣️ The story context has no characters: there are no speakers to detect")
         return
     audio = _audio_settings(lines)
     decided = []
@@ -144,6 +165,9 @@ def detect_speakers():
     for index, (first, last) in enumerate(parts, 1):
         check_cancel()
         rprint(f"🗣️ Who speaks: lines {first}-{last} ({index}/{len(parts)})")
-        decided += _ask_piece(bible, lines, first, last, decided, audio)
+        entries, audio_failed = _ask_piece(bible, lines, first, last, decided, audio)
+        decided += entries
+        if audio_failed:  # a model or provider that refuses audio would cost the same retries on every piece
+            audio = None
     write_bible(_4_1_STORY_CONTEXT, validate_bible({**bible, "speakers": decided}, 1, len(lines)))
     rprint(f"💾 Speakers saved to → `{_4_1_STORY_CONTEXT}`")
