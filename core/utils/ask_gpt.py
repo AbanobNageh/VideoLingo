@@ -1,6 +1,8 @@
 import os
 import re
 import json
+import base64
+import hashlib
 import ipaddress
 from threading import Lock
 from urllib.parse import urlparse
@@ -17,7 +19,8 @@ from core.utils.decorator import except_handler
 LOCK = Lock()
 GPT_LOG_FOLDER = 'output/gpt_log'
 
-def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_title="default"):
+def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_title="default", audio=None):
+    """`audio` is the SHA-1 of the audio sent with the prompt, if any."""
     with LOCK:
         logs = []
         file = os.path.join(GPT_LOG_FOLDER, f"{log_title}.json")
@@ -25,17 +28,23 @@ def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_
         if os.path.exists(file):
             with open(file, 'r', encoding='utf-8') as f:
                 logs = json.load(f)
-        logs.append({"model": model, "prompt": prompt, "resp_content": resp_content, "resp_type": resp_type, "resp": resp, "message": message})
+        entry = {"model": model, "prompt": prompt, "resp_content": resp_content, "resp_type": resp_type, "resp": resp, "message": message}
+        if audio:
+            entry["audio"] = audio
+        logs.append(entry)
         with open(file, 'w', encoding='utf-8') as f:
             json.dump(logs, f, ensure_ascii=False, indent=4)
 
-def _load_cache(prompt, resp_type, log_title):
+def _load_cache(prompt, resp_type, log_title, model=None, audio=None):
+    """The cached reply of the prompt; a request with audio must also match its model and audio."""
     with LOCK:
         file = os.path.join(GPT_LOG_FOLDER, f"{log_title}.json")
         if os.path.exists(file):
             with open(file, 'r', encoding='utf-8') as f:
                 for item in json.load(f):
-                    if item["prompt"] == prompt and item["resp_type"] == resp_type:
+                    if item["prompt"] != prompt or item["resp_type"] != resp_type or item.get("audio") != audio:
+                        continue
+                    if audio is None or item["model"] == model:
                         return item["resp"]
         return False
 
@@ -103,20 +112,32 @@ def parse_json_response(resp_content):
 # ------------
 
 @except_handler("GPT request failed", retry=5)
-def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
+def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, model=None, audio=None, reasoning=None):
+    """Ask the LLM of the settings once, retried on errors and invalid replies.
+
+    `model` replaces api.model for this call, `audio` = (bytes, format such as "mp3")
+    is sent with the prompt, and `reasoning` ("low", "medium"...) is the reasoning
+    effort, sent the way OpenRouter reads it.
+    """
     api_key = get_api_key()
+    model = model or load_key("api.model")
+    audio_hash = hashlib.sha1(audio[0]).hexdigest() if audio else None
     # check cache
-    cached = _load_cache(prompt, resp_type, log_title)
+    cached = _load_cache(prompt, resp_type, log_title, model, audio_hash)
     if cached:
         rprint("use cache response")
         return cached
 
-    model = load_key("api.model")
     base_url = normalize_base_url(load_key("api.base_url"))
     client = OpenAI(api_key=api_key, base_url=base_url)
     response_format = {"type": "json_object"} if resp_type == "json" and load_key("api.llm_support_json") else None
 
-    messages = [{"role": "user", "content": prompt}]
+    content = prompt
+    if audio:
+        data, audio_format = audio
+        content = [{"type": "text", "text": prompt},
+                   {"type": "input_audio", "input_audio": {"data": base64.b64encode(data).decode(), "format": audio_format}}]
+    messages = [{"role": "user", "content": content}]
 
     params = dict(
         model=model,
@@ -125,6 +146,8 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
     )
     if response_format is not None:
         params["response_format"] = response_format
+    if reasoning:
+        params["extra_body"] = {"reasoning": {"effort": reasoning}}
     resp_raw = client.chat.completions.create(**params)
 
     # process and return full result
@@ -133,7 +156,7 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
         try:
             resp = parse_json_response(resp_content)
         except ValueError as e:
-            _save_cache(model, prompt, resp_content, resp_type, None, log_title="error", message=str(e))
+            _save_cache(model, prompt, resp_content, resp_type, None, log_title="error", message=str(e), audio=audio_hash)
             raise
     else:
         resp = resp_content
@@ -142,10 +165,10 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
     if valid_def:
         valid_resp = valid_def(resp)
         if valid_resp['status'] != 'success':
-            _save_cache(model, prompt, resp_content, resp_type, resp, log_title="error", message=valid_resp['message'])
+            _save_cache(model, prompt, resp_content, resp_type, resp, log_title="error", message=valid_resp['message'], audio=audio_hash)
             raise ValueError(f"❎ API response error: {valid_resp['message']}")
 
-    _save_cache(model, prompt, resp_content, resp_type, resp, log_title=log_title)
+    _save_cache(model, prompt, resp_content, resp_type, resp, log_title=log_title, audio=audio_hash)
     return resp
 
 
