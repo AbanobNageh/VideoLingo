@@ -133,6 +133,33 @@ def _scenes(scenes, first, last, ids):
     return result
 
 
+def _ids(value, what, ids):
+    if not isinstance(value, list) or not all(isinstance(i, str) for i in value):
+        raise BibleError(f"{what} must be a list of ids")
+    unknown = [i for i in value if i not in ids]
+    if unknown:
+        raise BibleError(f"{what} names unknown characters: {', '.join(unknown)}")
+    return value
+
+
+def _speakers(entries, first, last, ids):
+    """Who speaks each line, sorted by line; a repeated line keeps its first entry."""
+    result = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise BibleError(f"Each entry of `speakers` must be an object: {entry!r}")
+        line = entry.get("line")
+        if not isinstance(line, int) or isinstance(line, bool) or not first <= line <= last:
+            raise BibleError(f"`line` of a speakers entry must be a line number from {first} to {last}: {entry!r}")
+        speakers = _ids(entry.get("speakers"), f"`speakers` of line {line}", ids)
+        if len(speakers) > 2:
+            raise BibleError(f"Line {line} has more than two speakers")
+        to = _ids(entry.get("to") or [], f"`to` of line {line}", ids)
+        if line not in result:
+            result[line] = {"line": line, "speakers": speakers, **({"to": to} if to else {})}
+    return [result[line] for line in sorted(result)]
+
+
 def validate_bible(data, first, last, known_ids=()):
     """A normalized copy of `data` for lines `first`..`last`; raises BibleError with what to fix.
 
@@ -150,8 +177,11 @@ def validate_bible(data, first, last, known_ids=()):
         raise BibleError(f"Character ids are used twice: {', '.join(duplicates)}")
     glossary = [_glossary_entry(entry) for entry in _list(data, "glossary")]
     scenes = _scenes(_list(data, "scenes"), first, last, set(ids) | set(known_ids))
-    return {**data, "version": data.get("version", 1), "synopsis": synopsis.strip(),
-            "characters": characters, "scenes": scenes, "glossary": glossary}
+    result = {**data, "version": data.get("version", 1), "synopsis": synopsis.strip(),
+              "characters": characters, "scenes": scenes, "glossary": glossary}
+    if "speakers" in data:  # written by the speaker step (core/speakers.py)
+        result["speakers"] = _speakers(_list(data, "speakers"), first, last, set(ids))
+    return result
 
 
 def read_lines(path):
