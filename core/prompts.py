@@ -442,6 +442,7 @@ Reuse their `id` when they appear again. Return a known character only when you 
 - `role`, `relationships` (refer to other characters by id) and `speech` (formal or casual, and how they address whom), in {tgt_lang}
 - An unnamed character is the same as a known one only when it is clearly the same person; when in doubt, create a new character
 - When a known character with `name` null is named in these lines, return that id with its `name` and `tgt_name`
+- A voice-over of a known character (reading aloud, narrating off screen) belongs to that character: do not create a separate narrator for it
 
 ## Rules for scenes
 - `lines` is [first, last], between {first} and {last}, in order, without overlaps
@@ -513,6 +514,69 @@ These are the synopses of the consecutive parts of one video, in order. Write on
 ## Output in only JSON format and no other text
 ```json
 {{"synopsis": "The synopsis of the whole video"}}
+```
+
+Note: Start your answer with ```json and end with ```, do not add any other text.
+""".strip()
+
+
+## ================================================================
+# @ speakers.py
+def get_speaker_prompt(characters, scenes, previous, piece, audio):
+    """Who speaks the lines of `piece`.
+
+    `characters` are those of the bible, `scenes` the summaries of the scenes of
+    the piece, `previous` the lines before it as (line, text, speaker ids as
+    text), `piece` its lines as (line, text, start in seconds from the start of
+    the audio clip, or None without audio).
+    """
+    src_lang = get_source_language()
+    first, last = piece[0][0], piece[-1][0]
+    cast = "\n".join(f"- {c['id']}: {c['label']}" + (f" ({c['gender']})" if c["gender"] != "unknown" else "")
+                     + (f" — {c['role']}" if c["role"] else "") for c in characters) or "(none)"
+    happening = "\n".join(f"- {summary}" for summary in scenes) or "(unknown)"
+    before = "\n".join(f"{n} ({who or '?'}): {text}" for n, text, who in previous) or "(this is the start of the video)"
+    lines = "\n".join(f"{n} [{start:.1f}s]: {text}" if audio else f"{n}: {text}" for n, text, start in piece)
+    if audio:
+        source = ("The attached audio clip covers these lines; each line shows when it starts, in seconds from the "
+                  "start of the clip. Decide from the voices you hear together with the dialogue: names spoken, "
+                  "who answers whom, what each character would say.")
+    else:
+        source = ("Decide from the dialogue: names spoken, who answers whom, what each character would say and "
+                  "how they speak.")
+    example = json.dumps({"lines": [{"line": first, "speakers": ["c1"], "to": ["c2"]},
+                                    {"line": min(first + 1, last), "speakers": []}]})
+    return f"""
+## Role
+You are a script supervisor of a {src_lang} video. You note who speaks each line of its transcript.
+
+## Task
+For each line from {first} to {last}, give the ids of the characters who speak it, and whom they speak to when it is clear.
+{source}
+
+## Characters
+{cast}
+
+## What happens
+{happening}
+
+## Lines just before, with their speakers
+{before}
+
+## Lines to label
+{lines}
+
+## Rules
+- Use only the ids of the characters above
+- At most two speakers per line, in the order they speak
+- When you are not sure who speaks, give "speakers": []
+- A voice-over of a known character (reading aloud, narrating off screen) is spoken by that character
+- Give "to" only when it is clear whom the line is said to; otherwise leave it out
+- Give every line from {first} to {last}, once
+
+## Output in only JSON format and no other text
+```json
+{example}
 ```
 
 Note: Start your answer with ```json and end with ```, do not add any other text.

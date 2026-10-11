@@ -154,6 +154,46 @@ def test_a_character_removed_at_a_review_but_still_speaking_is_named_in_the_erro
         sc.validate_bible(bible, 1, 6)
 
 
+@pytest.fixture
+def languages(monkeypatch):
+    import core.prompts as prompts
+    monkeypatch.setattr(prompts, "load_key", lambda key: {"target_language": "English"}[key])
+    monkeypatch.setattr(prompts, "get_source_language", lambda: "French")
+
+
+def _speaker_prompt(audio):
+    from core.prompts import get_speaker_prompt
+    bible = make_bible()
+    return get_speaker_prompt(bible["characters"], ["The landlord asks for rent."],
+                              [(2, "Bonjour.", "c1")],
+                              [(3, "Le loyer.", 0.5 if audio else None), (4, "Non.", 12.25 if audio else None)],
+                              audio)
+
+
+def test_the_speaker_prompt_has_the_characters_scenes_and_previous_lines(languages):
+    prompt = _speaker_prompt(audio=True)
+    assert "c1: Marie Dubois (female) — Baker" in prompt
+    assert "c2: The landlord (male)" in prompt
+    assert "The landlord asks for rent." in prompt
+    assert "2 (c1): Bonjour." in prompt
+    assert "3 [0.5s]: Le loyer." in prompt and "4 [12.2s]: Non." in prompt
+    assert "audio" in prompt and "voice-over" in prompt
+    assert '"lines"' in prompt and "at most two" in prompt.lower()
+
+
+def test_the_text_only_prompt_has_no_times_and_no_audio(languages):
+    prompt = _speaker_prompt(audio=False)
+    assert "3: Le loyer." in prompt and "[0.5s]" not in prompt
+    assert "audio" not in prompt.lower()
+
+
+def test_the_story_context_prompt_gives_a_voice_over_to_its_character(languages):
+    from core.prompts import get_story_context_prompt
+    from core import story_context as sc
+    prompt = get_story_context_prompt("1: Bonjour.", 1, 1, sc.empty_bible(), [], "c1")
+    assert "voice-over" in prompt and "narrator" in prompt
+
+
 def test_merge_keeps_the_speakers_of_the_base():
     from core import story_context as sc
     base = make_bible(speakers=[{"line": 1, "speakers": ["c1"]}])
