@@ -1,4 +1,5 @@
 import os, sys, time
+from pathlib import Path
 
 
 def _configure_utf8_console():
@@ -19,6 +20,7 @@ from core.task_runner import TaskRunner
 from core.pipeline import get_steps, truncated_dubbing_lines
 from core.utils import load_key, update_key
 from core.utils.onekeycleanup import cleanup
+from core import series
 from core.utils.delete_retry_dubbing import delete_dubbing_files
 from translations.translations import DISPLAY_LANGUAGES, init_display_language, set_display_language
 from core.utils.models import _TEXT_DONE_MARKER, _AUDIO_DONE_MARKER
@@ -365,6 +367,17 @@ def main():
     with st.sidebar:
         page_setting()
         st.markdown(give_star_button(), unsafe_allow_html=True)
+    modes = {"single": t("Single video"), "series": t("Series")}
+    mode = st.radio(t("Mode"), list(modes), format_func=modes.get, horizontal=True, key="mode")
+    if mode == "series":
+        from core.st_utils.series_section import series_page
+        series_page(_get_runner("_series_runner"), _task_control_panel)
+        return
+    episode = series.active_episode()
+    if episode:
+        st.info(t("`output/` holds episode {number} of the series {name}. Switch to Series to continue it.")
+                .replace("{number}", str(episode["episode"])).replace("{name}", Path(episode["series"]).name))
+        return
     if download_video_section():
         text_done = text_processing_section()
         from core._1_ytdlp import is_audio_only_input

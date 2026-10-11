@@ -339,3 +339,59 @@ def test_stopping_an_episode_marks_it_failed(workdir, monkeypatch):
     monkeypatch.setattr(series, "finish_episode", lambda p, n: None)
     assert _run(series.episode_steps(path, [1])).state == "stopped"
     assert series.load_series(path)["episodes"][0]["status"] == "failed"
+
+
+# ------------------------------------------------------------------
+# The Series page
+# ------------------------------------------------------------------
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def series_in_tmp(monkeypatch, tmp_path):
+    monkeypatch.setattr(series, "SERIES_ROOT", str(tmp_path / "series"))
+    monkeypatch.setattr(series, "OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setattr(series, "EPISODE_MARKER", str(tmp_path / "output" / "series_episode.json"))
+    return tmp_path
+
+
+def test_the_series_page_shows_a_series_and_its_run_buttons(series_in_tmp):
+    from streamlit.testing.v1 import AppTest
+    path = series.create_series("Lupin", "fr", "English")
+    series.add_episode(path, "E01.mkv", b"x")
+    app = AppTest.from_file(ROOT / "st.py", default_timeout=60).run()
+    app = app.radio(key="mode").set_value("series").run()
+    assert not app.exception
+    assert app.selectbox(key="series_name").value == "Lupin"
+    assert not app.button(key="series_run_next").disabled
+
+
+def test_a_finished_episode_can_be_run_again_from_the_page(series_in_tmp):
+    from streamlit.testing.v1 import AppTest
+    path = series.create_series("Lupin", "fr", "English")
+    series.add_episode(path, "E01.mkv", b"x")
+    series.set_status(path, 1, "done")
+    app = AppTest.from_file(ROOT / "st.py", default_timeout=60).run()
+    app = app.radio(key="mode").set_value("series").run()
+    assert not app.exception
+    assert app.button(key="series_run_next").disabled
+    assert app.selectbox(key="rerun_number").value == 1
+
+
+def test_the_series_page_without_series_offers_to_create_one(series_in_tmp):
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(ROOT / "st.py", default_timeout=60).run()
+    app = app.radio(key="mode").set_value("series").run()
+    assert not app.exception
+    assert app.text_input(key="new_series_name") is not None
+
+
+def test_single_video_mode_points_at_a_series_episode_in_output(series_in_tmp):
+    from streamlit.testing.v1 import AppTest
+    path = series.create_series("Lupin", "fr", "English")
+    Path(series.EPISODE_MARKER).parent.mkdir(parents=True)
+    Path(series.EPISODE_MARKER).write_text(json.dumps({"series": str(path.resolve()), "episode": 2}), encoding="utf-8")
+    app = AppTest.from_file(ROOT / "st.py", default_timeout=60).run()
+    assert not app.exception
+    assert any("Lupin" in info.value and "2" in info.value for info in app.info)
