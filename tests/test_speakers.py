@@ -233,6 +233,16 @@ def test_a_reply_gives_every_line_of_the_piece_once():
         {"line": 3, "speakers": ["c2"], "to": ["c1"]}]
 
 
+def test_empty_ids_in_a_reply_are_left_out_instead_of_asking_again():
+    from core import speakers
+    reply = {"lines": [{"line": 1, "speakers": ["c1", ""], "to": ["", "c2"]}, {"line": 2, "speakers": ["c1", []]},
+                       {"line": 3, "speakers": None, "to": None}]}
+    assert speakers.valid_reply(1, 3, {"c1", "c2"})(reply)["status"] == "success"
+    assert speakers.read_reply(reply, 1, 3, {"c1", "c2"}) == [
+        {"line": 1, "speakers": ["c1"], "to": ["c2"]}, {"line": 2, "speakers": ["c1"]},
+        {"line": 3, "speakers": []}]
+
+
 LINE_COUNT = 150
 
 

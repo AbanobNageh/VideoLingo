@@ -53,13 +53,21 @@ def line_times(lines):
     return get_sentence_timestamps(df_words, pd.DataFrame({'Source': lines}))
 
 
+def _tidy(entries):
+    """The entries of a reply without the empty ids a model writes for "someone unknown" ("", [], null)."""
+    def ids(value):
+        return [i for i in value if i not in ("", None, [])] if isinstance(value, list) else value if value else []
+    return [{**entry, "speakers": ids(entry.get("speakers")), "to": ids(entry.get("to"))}
+            if isinstance(entry, dict) else entry for entry in entries]
+
+
 def valid_reply(first, last, ids):
     def valid(resp):
         entries = resp.get("lines") if isinstance(resp, dict) else None
         if not isinstance(entries, list):
             return {"status": "error", "message": "`lines` must be a list"}
         try:
-            validate_speakers(entries, first, last, ids)
+            validate_speakers(_tidy(entries), first, last, ids)
         except BibleError as e:
             return {"status": "error", "message": str(e)}
         return {"status": "success", "message": "Speakers completed"}
@@ -68,7 +76,7 @@ def valid_reply(first, last, ids):
 
 def read_reply(resp, first, last, ids):
     """One entry for each line `first`..`last`; the lines the reply left out have no speakers."""
-    decided = {entry["line"]: entry for entry in validate_speakers(resp["lines"], first, last, ids)}
+    decided = {entry["line"]: entry for entry in validate_speakers(_tidy(resp["lines"]), first, last, ids)}
     return [decided.get(n, {"line": n, "speakers": []}) for n in range(first, last + 1)]
 
 
