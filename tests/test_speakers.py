@@ -363,6 +363,33 @@ def test_the_step_runs_after_the_review_and_before_the_translation():
         "pipeline.review_terminology", "speakers.detect_speakers", "_4_2_translate.translate_all"]
 
 
+# ------------------------------------------------------------------
+# Who speaks, in each translation chunk
+# ------------------------------------------------------------------
+
+def test_a_chunk_says_who_speaks_its_lines_numbered_as_in_the_translation():
+    from core import story_context as sc
+    bible = make_bible(speakers=[
+        {"line": 2, "speakers": ["c1"]},
+        {"line": 3, "speakers": ["c1"], "to": ["c2"]},
+        {"line": 4, "speakers": []},
+        {"line": 5, "speakers": ["c2", "c3"]},
+    ])
+    context = sc.chunk_context(bible, 3, 5, "Le loyer.\nNon.\nJamais.")
+    assert "Who speaks (line numbers as in the subtitles):\n1: Marie → The landlord\n3: The landlord, then Paul" in context
+    assert "\n2:" not in context
+    assert "Paul (c3)" in context  # speaks, though the scene does not list him
+    assert sc.SPEAKER_RULE in context
+
+
+def test_a_chunk_without_speakers_has_the_context_of_before():
+    from core import story_context as sc
+    plain = sc.chunk_context(make_bible(), 3, 5, "Le loyer.")
+    silent = sc.chunk_context(make_bible(speakers=[{"line": 3, "speakers": []}]), 3, 5, "Le loyer.")
+    assert plain == silent
+    assert "Who speaks" not in plain and sc.SPEAKER_RULE not in plain
+
+
 def test_merge_keeps_the_speakers_of_the_base():
     from core import story_context as sc
     base = make_bible(speakers=[{"line": 1, "speakers": ["c1"]}])

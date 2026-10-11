@@ -260,6 +260,8 @@ def merge(base, update):
 
 CHARACTER_RULE = ("Use the gender, relationships and speech of these characters to choose pronouns, "
                   "gender agreement and the level of formality, and write their names as given after →.")
+SPEAKER_RULE = ("Use who speaks each line, and to whom, for the speaker's pronouns, gender agreement, "
+                "register and way of speaking.")
 
 
 def derive_terminology(bible, custom_terms):
@@ -308,14 +310,30 @@ def _mentions(text, word):
     return False
 
 
+def _who_speaks(bible, first, last):
+    """The speakers of the lines `first`..`last` that have one, numbered from 1 as in the translation prompt."""
+    names = {c["id"]: c["tgt_name"] or c["label"] for c in bible["characters"]}
+    rows = []
+    for entry in bible.get("speakers", []):
+        if first <= entry["line"] <= last and entry["speakers"]:
+            who = ", then ".join(names[i] for i in entry["speakers"])
+            if entry.get("to"):
+                who += " → " + ", ".join(names[i] for i in entry["to"])
+            rows.append(f"{entry['line'] - first + 1}: {who}")
+    return rows
+
+
 def chunk_context(bible, first, last, text):
     """The "Content Summary" of the chunk of lines `first`..`last`, whose text is `text`.
 
-    The characters are those of the scenes the chunk overlaps, and the named
-    characters whose name or alias the chunk contains.
+    The characters are those of the scenes the chunk overlaps, those who speak or
+    are spoken to in it, and the named characters whose name or alias the chunk
+    contains.
     """
     scenes = [s for s in bible["scenes"] if s["lines"][0] <= last and s["lines"][1] >= first]
     present = {i for scene in scenes for i in scene["characters"]}
+    present |= {i for entry in bible.get("speakers", []) if first <= entry["line"] <= last
+                for i in entry["speakers"] + entry.get("to", [])}
     characters = [c for c in bible["characters"] if c["id"] in present or (
         c["name"] and any(_mentions(text, n) for n in (c["name"], *(a["src"] for a in c["aliases"]))))]
     parts = [f"Synopsis: {bible['synopsis']}"]
@@ -324,6 +342,10 @@ def chunk_context(bible, first, last, text):
     if characters:
         parts.append("Characters:\n" + "\n".join(_describe(c) for c in characters))
         parts.append(CHARACTER_RULE)
+    speaking = _who_speaks(bible, first, last)
+    if speaking:
+        parts.append("Who speaks (line numbers as in the subtitles):\n" + "\n".join(speaking))
+        parts.append(SPEAKER_RULE)
     return "\n".join(parts)
 
 
