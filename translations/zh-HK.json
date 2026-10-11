@@ -283,5 +283,9 @@
     "Add episodes to run them.": "請先新增分集再處理。",
     "All episodes are done.": "所有分集均已完成。",
     "In the transcript": "轉寫中的寫法",
-    "Other spellings": "其他寫法"
+    "Other spellings": "其他寫法",
+    "Speaker detection": "說話人識別",
+    "Before translating, find out who speaks each line: an audio model listens to the video and reads the lines (`speaker_model` in config.yaml, called through the LLM API). The translation uses it for pronouns, gender agreement and tone. Needs Story context, which a series always has": "翻譯前判斷每一句是誰說的：音頻模型一邊聽影片一邊讀台詞（config.yaml 中的 `speaker_model`，透過 LLM API 調用）。翻譯會據此處理代詞、性別一致和語氣。需要開啟故事背景（系列始終有）",
+    "Speaker names in subtitles": "字幕中顯示說話人",
+    "Start a translated subtitle with [Name] when the speaker changes. Needs Speaker detection": "說話人變化時，在譯文字幕開頭加上 [名字]。需要開啟說話人識別"
 }

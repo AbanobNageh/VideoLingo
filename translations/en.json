@@ -283,5 +283,9 @@
     "Add episodes to run them.": "Add episodes to run them.",
     "All episodes are done.": "All episodes are done.",
     "In the transcript": "In the transcript",
-    "Other spellings": "Other spellings"
+    "Other spellings": "Other spellings",
+    "Speaker detection": "Speaker detection",
+    "Before translating, find out who speaks each line: an audio model listens to the video and reads the lines (`speaker_model` in config.yaml, called through the LLM API). The translation uses it for pronouns, gender agreement and tone. Needs Story context, which a series always has": "Before translating, find out who speaks each line: an audio model listens to the video and reads the lines (`speaker_model` in config.yaml, called through the LLM API). The translation uses it for pronouns, gender agreement and tone. Needs Story context, which a series always has",
+    "Speaker names in subtitles": "Speaker names in subtitles",
+    "Start a translated subtitle with [Name] when the speaker changes. Needs Speaker detection": "Start a translated subtitle with [Name] when the speaker changes. Needs Speaker detection"
 }

@@ -485,6 +485,48 @@ def test_dubbing_reads_the_subtitles_without_the_speaker_names(dub_chunks, subti
     assert lines[0] == "['Hello', 'Marie.']" and lines[1] == "['The rent.']"
 
 
+# ------------------------------------------------------------------
+# Settings
+# ------------------------------------------------------------------
+
+def test_the_sidebar_turns_speaker_detection_and_names_on(monkeypatch, tmp_path):
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    from core.utils import config_utils
+    root = Path(__file__).resolve().parents[1]
+    config = tmp_path / "config.yaml"
+    data = config_utils.yaml.load((root / "config.yaml").read_text(encoding="utf-8"))
+    for key in ("speaker_detection", "speaker_model", "speaker_reasoning", "speaker_names"):
+        data.pop(key, None)  # a config.yaml of before these settings
+    with config.open("w", encoding="utf-8") as output:
+        config_utils.yaml.dump(data, output)
+    monkeypatch.setattr(config_utils, "CONFIG_PATH", str(config))
+
+    app = AppTest.from_file(str(root / "st.py"), default_timeout=60)
+    app.session_state["_display_language"] = "en"
+    app = app.run()
+    toggle = lambda label: next(item for item in app.toggle if item.label == label)
+    assert not app.exception
+    assert toggle("Speaker detection").value is False
+    assert toggle("Speaker names in subtitles").disabled
+    app = toggle("Speaker detection").set_value(True).run()
+    assert not toggle("Speaker names in subtitles").disabled
+    app = toggle("Speaker names in subtitles").set_value(True).run()
+    assert not app.exception
+    saved = config_utils.yaml.load(config.read_text(encoding="utf-8"))
+    assert saved["speaker_detection"] is True and saved["speaker_names"] is True
+
+
+def test_the_settings_have_their_defaults_in_config_yaml():
+    import subprocess
+    from core.utils import config_utils
+    committed = subprocess.run(["git", "show", ":config.yaml"], capture_output=True, text=True, encoding="utf-8",
+                               check=True).stdout
+    data = config_utils.yaml.load(committed)
+    assert (data["speaker_detection"], data["speaker_model"], data["speaker_reasoning"], data["speaker_names"]) == (
+        False, "google/gemini-3.8-flash", "low", False)
+
+
 def test_merge_keeps_the_speakers_of_the_base():
     from core import story_context as sc
     base = make_bible(speakers=[{"line": 1, "speakers": ["c1"]}])

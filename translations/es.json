@@ -283,5 +283,9 @@
     "Add episodes to run them.": "Añada episodios para procesarlos.",
     "All episodes are done.": "Todos los episodios están hechos.",
     "In the transcript": "En la transcripción",
-    "Other spellings": "Otras grafías"
+    "Other spellings": "Otras grafías",
+    "Speaker detection": "Detección de hablantes",
+    "Before translating, find out who speaks each line: an audio model listens to the video and reads the lines (`speaker_model` in config.yaml, called through the LLM API). The translation uses it for pronouns, gender agreement and tone. Needs Story context, which a series always has": "Antes de traducir, averigua quién dice cada línea: un modelo de audio escucha el vídeo y lee las líneas (`speaker_model` en config.yaml, a través de la API del LLM). La traducción lo usa para los pronombres, la concordancia de género y el tono. Requiere Contexto de la historia, que una serie siempre tiene",
+    "Speaker names in subtitles": "Nombres de los hablantes en los subtítulos",
+    "Start a translated subtitle with [Name] when the speaker changes. Needs Speaker detection": "Empieza un subtítulo traducido con [Nombre] cuando cambia el hablante. Requiere Detección de hablantes"
 }

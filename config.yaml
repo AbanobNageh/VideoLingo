@@ -122,6 +122,18 @@ story_context: false
 # *Maximum characters of numbered transcript sent to the LLM in one story-context call; longer videos are read in parts
 story_context_window: 30000
 
+# *Find out who speaks each line before translating (needs story context): an audio LLM listens to the video and reads the lines
+speaker_detection: false
+
+# *Audio-capable model for speaker detection, called through api.base_url with api.key. Empty = decide from the text only, with api.model
+speaker_model: 'google/gemini-3.8-flash'
+
+# *Reasoning effort sent to speaker_model (low, medium, high). Empty = the model's default
+speaker_reasoning: 'low'
+
+# *Start a translated subtitle with [Name] when the speaker changes (needs speaker detection)
+speaker_names: false
+
 ## ======================== Dubbing Settings ======================== ##
 # TTS selection [edge_tts, openai_tts, fish_audio, f5tts, sf_fish_tts, sf_cosyvoice2, gpt_sovits, custom_tts]
 tts_method: 'edge_tts'

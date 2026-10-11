@@ -378,6 +378,25 @@ def page_setting():
             update_key("story_context", story_context, add_missing=True)
             st.rerun()
 
+        speaker_detection = st.toggle(
+            t("Speaker detection"),
+            value=bool(load_key_or("speaker_detection", False)),
+            help=t("Before translating, find out who speaks each line: an audio model listens to the video and reads the lines (`speaker_model` in config.yaml, called through the LLM API). The translation uses it for pronouns, gender agreement and tone. Needs Story context, which a series always has"),
+        )
+        if speaker_detection != bool(load_key_or("speaker_detection", False)):
+            update_key("speaker_detection", speaker_detection, add_missing=True)
+            st.rerun()
+
+        speaker_names = st.toggle(
+            t("Speaker names in subtitles"),
+            value=bool(load_key_or("speaker_names", False)),
+            disabled=not speaker_detection,
+            help=t("Start a translated subtitle with [Name] when the speaker changes. Needs Speaker detection"),
+        )
+        if speaker_names != bool(load_key_or("speaker_names", False)):
+            update_key("speaker_names", speaker_names, add_missing=True)
+            st.rerun()
+
         pause_before_translate = st.toggle(
             t("Pause before translation"),
             value=load_key("pause_before_translate"),

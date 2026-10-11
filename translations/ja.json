@@ -283,5 +283,9 @@
     "Add episodes to run them.": "処理するにはエピソードを追加してください。",
     "All episodes are done.": "すべてのエピソードが完了しました。",
     "In the transcript": "書き起こしでの表記",
-    "Other spellings": "別の表記"
+    "Other spellings": "別の表記",
+    "Speaker detection": "話者の判定",
+    "Before translating, find out who speaks each line: an audio model listens to the video and reads the lines (`speaker_model` in config.yaml, called through the LLM API). The translation uses it for pronouns, gender agreement and tone. Needs Story context, which a series always has": "翻訳の前に、各行を誰が話しているかを判定します。音声モデルが動画を聞きながら行を読みます（config.yaml の `speaker_model`、LLM の API 経由）。翻訳では代名詞、性の一致、口調に使われます。ストーリーの文脈が必要です（シリーズでは常に有効）",
+    "Speaker names in subtitles": "字幕に話者名を表示",
+    "Start a translated subtitle with [Name] when the speaker changes. Needs Speaker detection": "話者が変わったとき、翻訳字幕の先頭に [名前] を付けます。話者の判定が必要です"
 }

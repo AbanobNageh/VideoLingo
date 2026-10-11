@@ -283,5 +283,9 @@
     "Add episodes to run them.": "Добавьте серии, чтобы обработать их.",
     "All episodes are done.": "Все серии готовы.",
     "In the transcript": "В расшифровке",
-    "Other spellings": "Другие написания"
+    "Other spellings": "Другие написания",
+    "Speaker detection": "Определение говорящих",
+    "Before translating, find out who speaks each line: an audio model listens to the video and reads the lines (`speaker_model` in config.yaml, called through the LLM API). The translation uses it for pronouns, gender agreement and tone. Needs Story context, which a series always has": "Перед переводом определяет, кто произносит каждую реплику: аудиомодель слушает видео и читает реплики (`speaker_model` в config.yaml, через API LLM). Перевод использует это для местоимений, согласования по роду и тона. Нужен Контекст сюжета, который у сериала есть всегда",
+    "Speaker names in subtitles": "Имена говорящих в субтитрах",
+    "Start a translated subtitle with [Name] when the speaker changes. Needs Speaker detection": "Начинает переведённый субтитр с [Имя], когда меняется говорящий. Нужно Определение говорящих"
 }
