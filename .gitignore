@@ -153,6 +153,7 @@ cython_debug/
 # history and output
 /output/
 /history/
+/series/
 _model_cache/
 
 
