@@ -247,12 +247,21 @@ def languages(monkeypatch):
     monkeypatch.setattr(prompts, "get_source_language", lambda: "French")
 
 
-def fake_gpt(monkeypatch, replies):
-    """ask_gpt of story_context answering `replies` in order; each reply must pass its valid_def."""
+def fake_gpt(monkeypatch, replies, names=None):
+    """ask_gpt of story_context answering `replies` in order; each reply must pass its valid_def.
+
+    The name check is answered with `names`, and then recorded in the calls;
+    without `names` it finds nothing and is not recorded.
+    """
     calls = []
 
     def ask(prompt, resp_type=None, valid_def=None, log_title="default"):
-        reply = replies[len(calls)]
+        if log_title == "story_context_names" and names is None:
+            return {"aliases": []}
+        if log_title == "story_context_names":
+            reply = names
+        else:
+            reply = replies[sum(call["log_title"] != "story_context_names" for call in calls)]
         calls.append({"prompt": prompt, "log_title": log_title})
         if valid_def:
             assert valid_def(reply)["status"] == "success", valid_def(reply)
@@ -600,3 +609,83 @@ def test_summarize_passes_the_series_base_on(monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "build_story_context", build)
     sc.summarize([], base=make_bible(), previously=["x"])
     assert seen["base"]["synopsis"] == "Marie runs a bakery." and seen["previously"] == ["x"]
+
+
+# ------------------------------------------------------------------
+# Name check: misheard spellings of known characters
+# ------------------------------------------------------------------
+
+def test_name_candidates_are_unknown_capitalised_words_never_written_in_lowercase():
+    lines = ["Bonjour Babacar.", "Cerny.", "Mais je pars, bonjour et merci.", "mais non.",
+             "Marie Dubois sourit.", "C'est Babacar !", "Et Babacar ?"]
+    assert sc.name_candidates(lines, make_bible()) == [{"word": "Babacar", "lines": [1, 6]},
+                                                       {"word": "Cerny", "lines": [2]}]
+
+
+def test_name_candidates_are_capped_most_frequent_first():
+    lines = ["voici Alpha.", "voici Bravo.", "voici Bravo.", "voici Charlie."]
+    assert [c["word"] for c in sc.name_candidates(lines, sc.empty_bible(), limit=2)] == ["Bravo", "Alpha"]
+
+
+def test_a_script_without_capital_letters_has_no_name_candidates():
+    assert sc.name_candidates(["田中さん、Netflixを見た。", "ありがとうございます。"], sc.empty_bible()) == []
+
+
+def test_the_name_check_adds_spellings_of_known_characters():
+    bible = make_bible()
+    lines = ["Bonjour Marie Dubwa.", "Voici Paul et Maman."]
+    reply = {"aliases": [
+        {"src": "Marie Dubwa", "id": "c1", "tgt": "Marie Dubois"},
+        {"src": "Paul", "id": "c9", "tgt": "Paul"},          # no such character
+        {"src": "Jean", "id": "c1", "tgt": "Jean"},          # not in the transcript
+        {"src": "Maman", "id": "c2", "tgt": "Mom"},          # already an alias of c1
+        {"src": "Marie Dubwa", "id": "c1", "tgt": "Marie"},  # already added
+    ]}
+    checked, notes = sc.apply_name_check(bible, reply, lines)
+    assert checked["characters"][0]["aliases"] == [{"src": "Maman", "tgt": None},
+                                                   {"src": "Marie Dubwa", "tgt": "Marie Dubois"}]
+    assert checked["characters"][1] == bible["characters"][1]
+    assert len(notes) == 5 and bible == make_bible()
+
+
+@pytest.mark.parametrize("reply", [[], {"aliases": {}}, {"aliases": [{"src": "x", "id": "c1"}]},
+                                   {"aliases": [{"src": " ", "id": "c1", "tgt": "x"}]}])
+def test_a_malformed_name_check_reply_is_asked_again(reply):
+    assert sc._valid_names(reply)["status"] == "error"
+
+
+def _one_character_window():
+    return {"synopsis": "s", "characters": [character("c1", "Babakar", "Babaka", "Babakar")],
+            "scenes": [{"lines": [1, 2], "summary": "x", "characters": ["c1"]}], "glossary": []}
+
+
+def test_the_build_ends_with_a_name_check(monkeypatch, languages):
+    calls = fake_gpt(monkeypatch, [_one_character_window()],
+                     names={"aliases": [{"src": "Babacar", "id": "c1", "tgt": "Babakar"}]})
+    bible = sc.build_story_context(["Voici Babaka.", "voici Babacar."], [], 30000)
+    assert [call["log_title"] for call in calls] == ["story_context", "story_context_names"]
+    assert bible["characters"][0]["aliases"] == [{"src": "Babacar", "tgt": "Babakar"}]
+    assert '"c1"' in calls[1]["prompt"] and "2: voici Babacar." in calls[1]["prompt"]
+    assert "English" in calls[1]["prompt"]
+
+
+def test_no_name_check_without_candidates(monkeypatch, languages):
+    calls = fake_gpt(monkeypatch, [_one_character_window()], names={"aliases": []})
+    sc.build_story_context(["Voici Babaka.", "voici."], [], 30000)
+    assert len(calls) == 1
+
+
+def test_a_name_capitalised_mid_sentence_is_a_candidate_even_if_once_in_lowercase():
+    lines = ["Mais ton babacar, il était coupable.", "Et Babacar ?", "mais oui, et alors."]
+    assert sc.name_candidates(lines, sc.empty_bible()) == [{"word": "Babacar", "lines": [2]}]
+
+
+def test_name_candidates_seen_mid_sentence_come_first():
+    lines = ["Regardez.", "Regardez !", "Sortez.", "voici Cerny."]
+    assert [c["word"] for c in sc.name_candidates(lines, sc.empty_bible(), limit=1)] == ["Cerny"]
+
+
+def test_the_name_check_prompt_keeps_the_translation_to_the_same_name(languages):
+    from core.prompts import get_name_check_prompt
+    prompt = get_name_check_prompt(make_bible()["characters"], [{"word": "Pellegrin", "lines": [1]}], ["Voici Pellegrin."])
+    assert "1: Voici Pellegrin." in prompt and "never add a first name, surname or title" in prompt

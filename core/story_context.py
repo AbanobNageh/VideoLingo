@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from core.prompts import get_story_context_prompt, get_story_synopsis_prompt
+from core.prompts import get_name_check_prompt, get_story_context_prompt, get_story_synopsis_prompt
 from core.utils import ask_gpt, check_cancel, load_key_or, rprint
 from core.utils.config_utils import _spaced_word_char
 from core.utils.models import _3_2_SPLIT_BY_MEANING, _4_1_STORY_CONTEXT, _4_1_TERMINOLOGY
@@ -407,7 +407,109 @@ def build_story_context(lines, custom_terms, limit, base=None, previously=()):
         reply = ask_gpt(get_story_synopsis_prompt(synopses), resp_type="json",
                         valid_def=_valid_synopsis, log_title="story_context_synopsis")
         bible["synopsis"] = reply["synopsis"].strip()
+    check_cancel()
+    bible = check_names(bible, lines)
     return validate_bible(bible, 1, len(lines))
+
+
+# ------------------------------------------------------------------
+# Name check: speech recognition spells a name differently from line to line
+# ------------------------------------------------------------------
+
+NAME_CANDIDATE_LIMIT = 100
+_WORD = re.compile(r"[^\W\d_](?:[\w-]*\w)?")
+
+
+def _cased(text):
+    """Whether most letters of `text` have an upper and a lower case (no for Japanese, Chinese, Thai…)."""
+    letters = [ch for ch in text if ch.isalpha()]
+    return bool(letters) and 2 * sum(ch.lower() != ch.upper() for ch in letters) >= len(letters)
+
+
+def _mid_sentence(line, start):
+    before = line[:start].rstrip()
+    return bool(before) and before[-1] not in ".!?…"
+
+
+def name_candidates(lines, bible, limit=NAME_CANDIDATE_LIMIT):
+    """Capitalised words of the transcript that the bible does not know: possibly misheard names.
+
+    A word capitalised in the middle of a sentence is a candidate; one that is
+    capitalised only at the start of sentences is a candidate only when it is
+    never written in lowercase (else it is an ordinary word). Each candidate
+    comes with its first two line numbers; those seen mid-sentence come first,
+    then the most frequent.
+    """
+    if not _cased("".join(lines)):
+        return []
+    known = set()
+    for c in bible["characters"]:
+        for text in [c["label"], c["name"] or "", c["tgt_name"] or ""] + [a["src"] for a in c["aliases"]]:
+            known.update(word.casefold() for word in _WORD.findall(text))
+    for entry in bible["glossary"]:
+        known.update(word.casefold() for word in _WORD.findall(entry["src"]))
+    words = [(n, match.group(), _mid_sentence(line, match.start()))
+             for n, line in enumerate(lines, 1) for match in _WORD.finditer(line)]
+    lowercase = {word for _, word, _ in words if word.islower()}
+    found, mid = {}, set()
+    for n, word, in_sentence in words:
+        if len(word) > 1 and word[0].isupper() and word.casefold() not in known:
+            found.setdefault(word, []).append(n)
+            if in_sentence:
+                mid.add(word)
+    found = {word: numbers for word, numbers in found.items() if word in mid or word.lower() not in lowercase}
+    ranked = sorted(found.items(), key=lambda item: (item[0] not in mid, -len(item[1])))
+    return [{"word": word, "lines": list(dict.fromkeys(numbers))[:2]} for word, numbers in ranked[:limit]]
+
+
+def _valid_names(resp):
+    entries = resp.get("aliases") if isinstance(resp, dict) else None
+    if isinstance(entries, list) and all(
+            isinstance(e, dict) and all(isinstance(e.get(k), str) and e[k].strip() for k in ("src", "id", "tgt"))
+            for e in entries):
+        return {"status": "success", "message": "Name check completed"}
+    return {"status": "error", "message": "`aliases` must be a list of objects with the texts `src`, `id` and `tgt`"}
+
+
+def apply_name_check(bible, reply, lines):
+    """`bible` with the spellings of the name check as aliases, and a note on each entry of `reply`.
+
+    An entry is kept only for a known character, a spelling found in the
+    transcript, and a spelling that is not already a name or alias.
+    """
+    checked = copy.deepcopy(bible)
+    characters = {c["id"]: c for c in checked["characters"]}
+    transcript = "\n".join(lines)
+    taken = {text.casefold() for c in checked["characters"]
+             for text in [c["name"] or ""] + [a["src"] for a in c["aliases"]] if text}
+    notes = []
+    for entry in reply["aliases"]:
+        src, id, tgt = (entry[key].strip() for key in ("src", "id", "tgt"))
+        character = characters.get(id)
+        if character is None:
+            notes.append(f'ignored "{src}": there is no character {id}')
+        elif src not in transcript:
+            notes.append(f'ignored "{src}": it is not in the transcript')
+        elif src.casefold() in taken:
+            notes.append(f'ignored "{src}": it is already a name of a character')
+        else:
+            character["aliases"].append({"src": src, "tgt": tgt})
+            taken.add(src.casefold())
+            notes.append(f'"{src}" → {tgt} ({id}, {character["label"]})')
+    return checked, notes
+
+
+def check_names(bible, lines):
+    """The bible with the misheard spellings of its characters found in `lines` added as aliases."""
+    candidates = name_candidates(lines, bible)
+    if not candidates or not bible["characters"]:
+        return bible
+    reply = ask_gpt(get_name_check_prompt(bible["characters"], candidates, lines), resp_type="json",
+                    valid_def=_valid_names, log_title="story_context_names")
+    checked, notes = apply_name_check(bible, reply, lines)
+    for note in notes:
+        rprint(f"🔎 Name check: {note}")
+    return checked
 
 
 def save_terminology(bible, custom_terms):

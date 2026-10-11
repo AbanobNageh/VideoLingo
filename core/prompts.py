@@ -465,6 +465,40 @@ Note: Start your answer with ```json and end with ```, do not add any other text
 """.strip()
 
 
+def get_name_check_prompt(characters, candidates, lines):
+    src_lang = get_source_language()
+    tgt_lang = load_key("target_language")
+    known = json.dumps([{key: c[key] for key in ("id", "label", "name", "tgt_name", "aliases")} for c in characters],
+                       ensure_ascii=False, indent=2)
+    words = "\n".join(f'- "{c["word"]}": ' + " | ".join(f"{n}: {lines[n - 1]}" for n in c["lines"])
+                      for c in candidates)
+    return f"""
+## Role
+You check the names in a {src_lang} transcript made by speech recognition, which often writes a name the way it sounds: one character's name can come out spelled differently, split into other words, or run together with the next word.
+
+## Task
+The words below are written with a capital letter in the transcript, but they are not a name of a known character. For each word that is a misheard spelling of a known character's name, or another name that character goes by, give:
+- "src": the name exactly as it is written in the line, with the neighbouring words that belong to it (a first name and a surname, or a name heard as two words)
+- "id": the id of the known character
+- "tgt": the same name written correctly in {tgt_lang}, following the character's tgt_name and aliases; never add a first name, surname or title that is not in "src" (a misheard surname becomes the surname alone)
+
+Leave out every word that is not a name of a known character: places, titles, other people, ordinary words. When you are not sure, leave the word out.
+
+## Known characters
+{known}
+
+## Words and the lines they appear in
+{words}
+
+## Output in only JSON format and no other text
+```json
+{{"aliases": [{{"src": "the name as written in the line", "id": "c1", "tgt": "the name in {tgt_lang}"}}]}}
+```
+
+Note: Start your answer with ```json and end with ```, do not add any other text. Return {{"aliases": []}} when no word is a name of a known character.
+""".strip()
+
+
 def get_story_synopsis_prompt(synopses):
     tgt_lang = load_key("target_language")
     parts = "\n".join(f"{i}. {synopsis}" for i, synopsis in enumerate(synopses, 1))
