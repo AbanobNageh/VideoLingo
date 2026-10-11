@@ -2,6 +2,7 @@ import json
 from core.prompts import get_summary_prompt
 import pandas as pd
 from core.story_context import summarize as summarize_story_context
+from core.series import active_episode, episode_context
 from core.utils import *
 from core.utils.models import _3_2_SPLIT_BY_MEANING, _4_1_TERMINOLOGY
 
@@ -54,8 +55,9 @@ def load_custom_terms():
 @check_file_exists(_4_1_TERMINOLOGY)
 def get_summary():
     custom_terms_json = load_custom_terms()
-    if load_key_or("story_context", False):
-        summarize_story_context(custom_terms_json["terms"])
+    episode = active_episode()  # a series episode always gets a bible built on its series
+    if episode or load_key_or("story_context", False):
+        summarize_story_context(custom_terms_json["terms"], **(episode_context(episode) if episode else {}))
         return
     src_content = combine_chunks()
     summary_prompt = get_summary_prompt(src_content, custom_terms_json)

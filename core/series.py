@@ -10,11 +10,16 @@ import shutil
 from pathlib import Path
 
 from core import story_context as sc
-from core._1_ytdlp import download_video_ytdlp, sanitize_filename
-from core.utils import load_key
+from core._1_ytdlp import (GENERATED_AUDIO_NAMES, GENERATED_VIDEO_NAMES, download_video_ytdlp,
+                           sanitize_filename, write_input_manifest)
+from core.utils import load_key, update_key
+from core.utils.models import _3_2_SPLIT_BY_MEANING, _4_1_STORY_CONTEXT
+from core.utils.onekeycleanup import cleanup
 
 SERIES_ROOT = "series"
 STATUSES = ("pending", "running", "done", "failed")
+OUTPUT = "output"
+EPISODE_MARKER = "output/series_episode.json"  # which series episode output/ holds
 
 
 class SeriesError(ValueError):
@@ -153,3 +158,90 @@ def set_status(path, number, status):
 def pending_episodes(data):
     """The numbers of the episodes that are not done, in order."""
     return [e["number"] for e in sorted(data["episodes"], key=lambda e: e["number"]) if e["status"] != "done"]
+
+
+def active_episode():
+    """{"series": path, "episode": number} of the series episode in output/, or None."""
+    try:
+        marker = json.loads(Path(EPISODE_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return marker if isinstance(marker, dict) and {"series", "episode"} <= marker.keys() else None
+
+
+def output_holds_single_video():
+    output = Path(OUTPUT)
+    return output.is_dir() and any(output.iterdir()) and active_episode() is None
+
+
+def _before(path, number):
+    """The bible an episode starts from, saved when it runs for the first time."""
+    return Path(path) / "snapshots" / f"E{number:02d}_before.json"
+
+
+def prepare_episode(path, number):
+    """First step of an episode: its media in output/, the series languages, the bible it starts from.
+
+    An episode already in output/ (a failed or stopped run) is resumed from the
+    files there.
+    """
+    path = Path(path)
+    data = load_series(path)
+    episode = _episode(data, number)
+    waiting = [e["number"] for e in data["episodes"] if e["number"] < number and e["status"] != "done"]
+    if waiting:
+        raise SeriesError(f"Episode {number} runs after episodes {', '.join(map(str, waiting))} are done")
+    marker = {"series": str(path.resolve()), "episode": number}
+    if active_episode() != marker:
+        output = Path(OUTPUT)
+        if output.is_dir() and any(output.iterdir()):
+            raise SeriesError("output/ holds another video or episode; archive it before running this episode")
+        output.mkdir(exist_ok=True)
+        name = episode["file"]
+        if name.lower() in GENERATED_AUDIO_NAMES | GENERATED_VIDEO_NAMES:
+            name = "input_" + name
+        target = output / name
+        shutil.copy2(episode_dir(path, number) / "source" / episode["file"], target)
+        kind = "video" if target.suffix[1:].lower() in load_key("allowed_video_formats") else "audio"
+        write_input_manifest(str(target), kind)
+        Path(EPISODE_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+    update_key("whisper.language", data["source_language"])
+    update_key("target_language", data["target_language"])
+    before = _before(path, number)
+    if not before.exists():
+        shutil.copyfile(path / "bible.json", before)
+    set_status(path, number, "running")
+
+
+def episode_context(marker):
+    """What the bible step of the episode in output/ starts from: the bible before it, earlier episodes."""
+    path, number = Path(marker["series"]), marker["episode"]
+    base = read_series_bible(_before(path, number))
+    previously = [f"Episode {e['number']} ({e['title']}): {e['summary']}"
+                  for e in base["episodes"] if e["number"] < number]
+    return {"base": base, "previously": previously}
+
+
+def finish_episode(path, number):
+    """Last step of an episode: it joins the bible, and output/ goes into its folder.
+
+    Only the latest episode changes bible.json: re-running an earlier one leaves
+    the bible of the later episodes as it is.
+    """
+    path = Path(path)
+    data = load_series(path)
+    episode = _episode(data, number)
+    lines = sc.read_lines(_3_2_SPLIT_BY_MEANING)
+    context = sc.read_bible(_4_1_STORY_CONTEXT, len(lines))
+    if not any(e["status"] == "done" and e["number"] > number for e in data["episodes"]):
+        before = read_series_bible(_before(path, number))
+        known = {c["id"] for c in before["characters"]}
+        characters = [c if c["id"] in known else {**c, "first_episode": number} for c in context["characters"]]
+        summary = {"number": number, "title": Path(episode["file"]).stem, "summary": context["synopsis"]}
+        episodes = sorted([e for e in before["episodes"] if e["number"] != number] + [summary],
+                          key=lambda e: e["number"])
+        bible = {**before, "characters": characters, "glossary": context["glossary"], "episodes": episodes}
+        write_series_bible(path / "bible.json", bible)
+        write_series_bible(path / "snapshots" / f"E{number:02d}.json", bible)
+    cleanup(video_dir=str(episode_dir(path, number) / "output"))
+    set_status(path, number, "done")

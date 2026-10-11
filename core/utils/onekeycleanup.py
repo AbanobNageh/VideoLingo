@@ -3,15 +3,16 @@ import glob
 from core._1_ytdlp import find_media_file
 import shutil
 
-def cleanup(history_dir="history"):
-    # Get input media file name
-    media_file, _ = find_media_file()
-    video_name = os.path.splitext(os.path.basename(media_file))[0]
-    video_name = sanitize_filename(video_name)
-    
-    # Create required folders
-    os.makedirs(history_dir, exist_ok=True)
-    video_history_dir = os.path.join(history_dir, video_name)
+def cleanup(history_dir="history", video_dir=None):
+    """Move output/ into history_dir/<name of the input>, or into video_dir when it is given."""
+    if video_dir is None:
+        # Get input media file name
+        media_file, _ = find_media_file()
+        video_name = os.path.splitext(os.path.basename(media_file))[0]
+        video_name = sanitize_filename(video_name)
+        os.makedirs(history_dir, exist_ok=True)
+        video_dir = os.path.join(history_dir, video_name)
+    video_history_dir = video_dir
     log_dir = os.path.join(video_history_dir, "log")
     gpt_log_dir = os.path.join(video_history_dir, "gpt_log")
     os.makedirs(log_dir, exist_ok=True)

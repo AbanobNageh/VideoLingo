@@ -135,3 +135,151 @@ def test_a_malformed_episode_list_is_rejected(workdir, episodes):
     (path / "bible.json").write_text(json.dumps({**sc.empty_bible(), "episodes": episodes}), encoding="utf-8")
     with pytest.raises(sc.BibleError):
         series.read_series_bible(path / "bible.json")
+
+
+# ------------------------------------------------------------------
+# An episode's way through output/
+# ------------------------------------------------------------------
+
+def _finish_episode_files(characters, synopsis="Episode summary."):
+    """What the subtitle steps leave in output/ for one episode."""
+    Path("output/log").mkdir(parents=True, exist_ok=True)
+    Path("output/gpt_log").mkdir(exist_ok=True)
+    Path("output/log/split_by_meaning.txt").write_text("a\nb\n", encoding="utf-8")
+    Path("output/trans.srt").write_text("1\n", encoding="utf-8")
+    sc.write_bible("output/log/story_context.json", sc.validate_bible(
+        {"synopsis": synopsis, "characters": characters, "scenes": [{"lines": [1, 2], "summary": "x"}]}, 1, 2))
+
+
+def test_cleanup_can_archive_into_a_given_folder(workdir):
+    from core.utils.onekeycleanup import cleanup
+    os.makedirs("output/log")
+    os.makedirs("output/gpt_log")
+    Path("output/a.mp4").write_bytes(b"v")
+    Path("output/log/x.txt").write_text("l", encoding="utf-8")
+    cleanup(video_dir="archive/E01")
+    assert Path("archive/E01/a.mp4").exists() and Path("archive/E01/log/x.txt").exists()
+    assert not Path("output").exists()
+
+
+def test_preparing_an_episode_puts_it_in_output(workdir):
+    from core.utils import load_key
+    path = _series_with_episodes("E01.mkv")
+    series.prepare_episode(path, 1)
+    assert Path("output/E01.mkv").read_bytes() == b"media E01.mkv"
+    assert json.loads(Path("output/input_manifest.json").read_text(encoding="utf-8")) == {
+        "path": "output/E01.mkv", "type": "video"}
+    assert series.active_episode() == {"series": str(path.resolve()), "episode": 1}
+    assert load_key("whisper.language") == "fr" and load_key("target_language") == "English"
+    assert series.load_series(path)["episodes"][0]["status"] == "running"
+    assert series.read_series_bible(path / "snapshots/E01_before.json") == series.empty_series_bible()
+
+
+def test_an_episode_waits_for_the_episodes_before_it(workdir):
+    path = _series_with_episodes("a.mkv", "b.mkv")
+    with pytest.raises(series.SeriesError, match="1"):
+        series.prepare_episode(path, 2)
+    assert not Path("output").exists()
+
+
+def test_an_episode_does_not_replace_another_video_in_output(workdir):
+    path = _series_with_episodes("a.mkv")
+    os.makedirs("output")
+    Path("output/other.mp4").write_bytes(b"x")
+    with pytest.raises(series.SeriesError, match="output"):
+        series.prepare_episode(path, 1)
+    assert series.output_holds_single_video() and Path("output/other.mp4").read_bytes() == b"x"
+    assert series.load_series(path)["episodes"][0]["status"] == "pending"
+
+
+def test_a_failed_episode_resumes_with_its_files_in_output(workdir):
+    path = _series_with_episodes("a.mkv")
+    series.prepare_episode(path, 1)
+    Path("output/log").mkdir()
+    Path("output/log/split_by_meaning.txt").write_text("kept", encoding="utf-8")
+    series.set_status(path, 1, "failed")
+    series.prepare_episode(path, 1)
+    assert Path("output/log/split_by_meaning.txt").read_text(encoding="utf-8") == "kept"
+    assert not series.output_holds_single_video()
+
+
+def test_edits_to_the_series_bible_reach_the_next_episode(workdir):
+    path = _series_with_episodes("a.mkv")
+    edited = {**series.empty_series_bible(),
+              "characters": [{"id": "c1", "label": "Assane", "name": "Hassan", "tgt_name": "Assane"}]}
+    series.write_series_bible(path / "bible.json", edited)
+    series.prepare_episode(path, 1)
+    context = series.episode_context(series.active_episode())
+    assert context["base"]["characters"][0]["tgt_name"] == "Assane" and context["previously"] == []
+
+
+def test_a_finished_episode_joins_the_bible_and_is_archived(workdir):
+    path = _series_with_episodes("E01.mkv")
+    series.prepare_episode(path, 1)
+    _finish_episode_files([{"id": "c1", "label": "Assane", "name": "Hassan", "tgt_name": "Assane"}], "The heist.")
+    series.finish_episode(path, 1)
+    bible = series.read_series_bible(path / "bible.json")
+    assert bible["characters"][0]["first_episode"] == 1 and bible["scenes"] == []
+    assert bible["episodes"] == [{"number": 1, "title": "E01", "summary": "The heist."}]
+    assert series.read_series_bible(path / "snapshots/E01.json") == bible
+    assert (path / "episodes/E01/output/trans.srt").exists()
+    assert (path / "episodes/E01/output/log/story_context.json").exists()
+    assert not Path("output").exists() and series.active_episode() is None
+    assert series.load_series(path)["episodes"][0]["status"] == "done"
+
+
+def test_a_later_episode_keeps_first_episode_and_adds_new_characters(workdir):
+    path = _series_with_episodes("E01.mkv", "E02.mkv")
+    series.prepare_episode(path, 1)
+    _finish_episode_files([{"id": "c1", "label": "Assane", "name": "Hassan", "tgt_name": "Assane"}], "One.")
+    series.finish_episode(path, 1)
+    series.prepare_episode(path, 2)
+    context = series.episode_context(series.active_episode())
+    assert context["previously"] == ["Episode 1 (E01): One."]
+    _finish_episode_files([context["base"]["characters"][0],
+                           {"id": "c2", "label": "Guédira", "name": "Guédira", "tgt_name": "Guédira"}], "Two.")
+    series.finish_episode(path, 2)
+    bible = series.read_series_bible(path / "bible.json")
+    assert [(c["id"], c["first_episode"]) for c in bible["characters"]] == [("c1", 1), ("c2", 2)]
+    assert [e["number"] for e in bible["episodes"]] == [1, 2]
+
+
+def test_rerunning_the_latest_episode_replaces_its_contribution(workdir):
+    path = _series_with_episodes("E01.mkv")
+    series.prepare_episode(path, 1)
+    _finish_episode_files([{"id": "c1", "label": "A", "name": "A", "tgt_name": "A"}], "First try.")
+    series.finish_episode(path, 1)
+    series.prepare_episode(path, 1)
+    assert series.episode_context(series.active_episode())["base"] == series.empty_series_bible()
+    _finish_episode_files([{"id": "c1", "label": "B", "name": "B", "tgt_name": "B"}], "Second try.")
+    series.finish_episode(path, 1)
+    bible = series.read_series_bible(path / "bible.json")
+    assert [c["name"] for c in bible["characters"]] == ["B"] and bible["episodes"][0]["summary"] == "Second try."
+
+
+def test_rerunning_an_earlier_episode_leaves_the_bible(workdir):
+    path = _series_with_episodes("E01.mkv", "E02.mkv")
+    for n in (1, 2):
+        series.prepare_episode(path, n)
+        _finish_episode_files([{"id": f"c{n}", "label": f"P{n}", "name": f"P{n}", "tgt_name": f"P{n}"}], f"Ep {n}.")
+        series.finish_episode(path, n)
+    before = (path / "bible.json").read_text(encoding="utf-8")
+    series.prepare_episode(path, 1)
+    assert series.episode_context(series.active_episode())["base"]["characters"] == []
+    _finish_episode_files([{"id": "c9", "label": "X", "name": "X", "tgt_name": "X"}], "Again.")
+    series.finish_episode(path, 1)
+    assert (path / "bible.json").read_text(encoding="utf-8") == before
+    assert series.load_series(path)["episodes"][0]["status"] == "done"
+
+
+def test_an_episode_always_gets_a_bible_built_on_the_series(workdir, monkeypatch):
+    import core._4_1_summarize as summarize
+    path = _series_with_episodes("E01.mkv")
+    series.prepare_episode(path, 1)
+    Path("output/log").mkdir()
+    monkeypatch.setattr(summarize, "load_custom_terms", lambda: {"terms": []})
+    seen = {}
+    monkeypatch.setattr(summarize, "summarize_story_context",
+                        lambda terms, base=None, previously=(): seen.update(base=base, previously=previously))
+    summarize.get_summary()  # story_context is not in config.yaml: off for single videos
+    assert seen == {"base": series.empty_series_bible(), "previously": []}
