@@ -283,3 +283,59 @@ def test_an_episode_always_gets_a_bible_built_on_the_series(workdir, monkeypatch
                         lambda terms, base=None, previously=(): seen.update(base=base, previously=previously))
     summarize.get_summary()  # story_context is not in config.yaml: off for single videos
     assert seen == {"base": series.empty_series_bible(), "previously": []}
+
+
+# ------------------------------------------------------------------
+# Episode plans
+# ------------------------------------------------------------------
+
+def _run(steps):
+    from core.task_runner import TaskRunner
+    runner = TaskRunner()
+    runner.start(steps)
+    runner._thread.join(5)
+    return runner
+
+
+def test_all_pending_episodes_run_in_order_with_the_subtitle_steps(workdir, monkeypatch):
+    import core.pipeline as pipeline
+    path = _series_with_episodes("a.mkv", "b.mkv")
+    calls = []
+    monkeypatch.setattr(pipeline, "get_steps", lambda stage: [("Translate", lambda: calls.append("translate"))])
+    monkeypatch.setattr(series, "prepare_episode", lambda p, n: calls.append(f"prepare {n}"))
+    monkeypatch.setattr(series, "finish_episode", lambda p, n: calls.append(f"finish {n}"))
+    steps = series.episode_steps(path, [1, 2])
+    assert [label for label, _ in steps] == [series.PREPARE_LABEL, "Translate", series.FINISH_LABEL] * 2
+    assert _run(steps).state == "completed"
+    assert calls == ["prepare 1", "translate", "finish 1", "prepare 2", "translate", "finish 2"]
+
+
+def test_a_failing_episode_is_marked_failed_and_stops_the_run(workdir, monkeypatch):
+    import core.pipeline as pipeline
+    path = _series_with_episodes("a.mkv", "b.mkv")
+
+    def translate():
+        raise RuntimeError("API down")
+
+    monkeypatch.setattr(pipeline, "get_steps", lambda stage: [("Translate", translate)])
+    monkeypatch.setattr(series, "prepare_episode", lambda p, n: series.set_status(p, n, "running"))
+    finished = []
+    monkeypatch.setattr(series, "finish_episode", lambda p, n: finished.append(n))
+    runner = _run(series.episode_steps(path, [1, 2]))
+    assert runner.state == "error" and "API down" in runner.error_msg and finished == []
+    assert [e["status"] for e in series.load_series(path)["episodes"]] == ["failed", "pending"]
+
+
+def test_stopping_an_episode_marks_it_failed(workdir, monkeypatch):
+    import core.pipeline as pipeline
+    from core.task_runner import StopTask
+    path = _series_with_episodes("a.mkv")
+
+    def translate():
+        raise StopTask()
+
+    monkeypatch.setattr(pipeline, "get_steps", lambda stage: [("Translate", translate)])
+    monkeypatch.setattr(series, "prepare_episode", lambda p, n: series.set_status(p, n, "running"))
+    monkeypatch.setattr(series, "finish_episode", lambda p, n: None)
+    assert _run(series.episode_steps(path, [1])).state == "stopped"
+    assert series.load_series(path)["episodes"][0]["status"] == "failed"

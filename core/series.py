@@ -6,6 +6,7 @@ and episodes/E01/ (source/ with the media, output/ with the archived run).
 Spec: docs/superpowers/specs/2026-10-10-story-context-and-series-design.md, section 4
 """
 import json
+from functools import partial
 import shutil
 from pathlib import Path
 
@@ -20,6 +21,10 @@ SERIES_ROOT = "series"
 STATUSES = ("pending", "running", "done", "failed")
 OUTPUT = "output"
 EPISODE_MARKER = "output/series_episode.json"  # which series episode output/ holds
+
+# Step labels of an episode plan; they are translation keys
+PREPARE_LABEL = "Prepare the episode"
+FINISH_LABEL = "Add the episode to the series"
 
 
 class SeriesError(ValueError):
@@ -245,3 +250,23 @@ def finish_episode(path, number):
         write_series_bible(path / "snapshots" / f"E{number:02d}.json", bible)
     cleanup(video_dir=str(episode_dir(path, number) / "output"))
     set_status(path, number, "done")
+
+
+def _guarded(path, number, step):
+    """Run one step of an episode; a failed or stopped step marks the episode failed."""
+    try:
+        step()
+    except BaseException:
+        set_status(path, number, "failed")
+        raise
+
+
+def episode_steps(path, numbers):
+    """One TaskRunner plan for the episodes `numbers`, in that order: prepare, subtitles, finish."""
+    from core.pipeline import get_steps
+    steps = []
+    for number in numbers:
+        plan = [(PREPARE_LABEL, partial(prepare_episode, path, number)), *get_steps("subtitles"),
+                (FINISH_LABEL, partial(finish_episode, path, number))]
+        steps += [(label, partial(_guarded, path, number, step)) for label, step in plan]
+    return steps

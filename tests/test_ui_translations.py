@@ -20,6 +20,7 @@ from core.pipeline import (
     REVIEW_TRANSLATION,
     get_steps,
 )
+from core.series import FINISH_LABEL, PREPARE_LABEL
 from core.st_utils.tts_settings import PROVIDERS, TRANSLATED_PROVIDERS, provider_label
 from translations.translations import DISPLAY_LANGUAGES
 
@@ -117,6 +118,7 @@ def _strings_bound_to(path, name):
 def _pipeline_labels():
     labels = {REVIEW_TERMINOLOGY, INVALID_TERMINOLOGY, REVIEW_TRANSLATION, INVALID_TRANSLATION,
               REVIEW_STORY_CONTEXT, INVALID_STORY_CONTEXT}
+    labels |= {PREPARE_LABEL, FINISH_LABEL}
     for stage in ("transcribe", "subtitles", "dubbing", "all"):
         for label, _step in get_steps(stage, dubbing=True):
             labels.add(label)
