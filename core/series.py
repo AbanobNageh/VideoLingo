@@ -7,6 +7,7 @@ Spec: docs/superpowers/specs/2026-10-10-story-context-and-series-design.md, sect
 """
 import json
 from functools import partial
+import re
 import shutil
 from pathlib import Path
 
@@ -41,6 +42,11 @@ def series_dir(name):
 
 def episode_dir(path, number):
     return Path(path) / "episodes" / f"E{number:02d}"
+
+
+def natural_key(name):
+    """Sort key that compares the numbers in a name as numbers: "Ep 2" before "Ep 10"."""
+    return [int(part) if i % 2 else part.casefold() for i, part in enumerate(re.split(r"([0-9]+)", name))]
 
 
 def list_series():

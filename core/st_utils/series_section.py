@@ -49,7 +49,7 @@ def _add_episodes(path):
     if st.button(t("Add {count} episodes").replace("{count}", str(count)), disabled=not count,
                  type="primary", key="series_add_files"):
         try:
-            for file in sorted(files, key=lambda f: f.name):
+            for file in sorted(files, key=lambda f: series.natural_key(f.name)):
                 series.add_episode(path, file.name, file.getbuffer())
         except Exception as e:
             st.error(str(e))
@@ -137,7 +137,11 @@ def _bible_view(path):
     with st.expander(t("Story bible")):
         st.markdown(f"**{t('Characters')}**")
         if bible["characters"]:
-            st.dataframe([{t("Name"): c["label"], t("Target name"): c["tgt_name"] or "", t("Role"): c["role"]}
+            st.dataframe([{t("Name"): c["label"], t("In the transcript"): c["name"] or "",
+                           t("Target name"): c["tgt_name"] or "",
+                           t("Other spellings"): ", ".join(f"{a['src']} → {a['tgt']}" if a["tgt"] else a["src"]
+                                                           for a in c["aliases"]),
+                           t("Role"): c["role"]}
                           for c in bible["characters"]], hide_index=True, width="stretch")
         st.markdown(f"**{t('Episode summaries')}**")
         for e in bible["episodes"]:

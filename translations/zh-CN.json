@@ -281,5 +281,7 @@
     "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "如需修改设定集，请在两集之间编辑 `{path}`。在某一集处理期间所做的修改会在该集完成时被替换（副本保存在 `snapshots/` 中）：处理期间请在审阅暂停时编辑该集的故事上下文。",
     "Add {count} episodes": "添加 {count} 集",
     "Add episodes to run them.": "请先添加分集再处理。",
-    "All episodes are done.": "所有分集均已完成。"
+    "All episodes are done.": "所有分集均已完成。",
+    "In the transcript": "转写中的写法",
+    "Other spellings": "其他写法"
 }

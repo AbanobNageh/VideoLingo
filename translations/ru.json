@@ -281,5 +281,7 @@
     "Edit `{path}` between episodes to change the bible. Edits made while an episode runs are replaced when it finishes (a copy is kept in `snapshots/`): during an episode, edit its story context at the review pause.": "Чтобы изменить библию, редактируйте `{path}` между сериями. Правки, сделанные во время обработки серии, заменяются при её завершении (копия сохраняется в `snapshots/`): во время серии редактируйте её контекст сюжета на паузе для проверки.",
     "Add {count} episodes": "Добавить серии: {count}",
     "Add episodes to run them.": "Добавьте серии, чтобы обработать их.",
-    "All episodes are done.": "Все серии готовы."
+    "All episodes are done.": "Все серии готовы.",
+    "In the transcript": "В расшифровке",
+    "Other spellings": "Другие написания"
 }

@@ -649,3 +649,35 @@ def test_the_run_buttons_say_why_they_are_off(series_in_tmp):
     series.set_status(path, 1, "done")
     app = app.run()
     assert any("All episodes are done" in caption.value for caption in app.caption)
+
+
+# ------------------------------------------------------------------
+# Episode order and the bible view
+# ------------------------------------------------------------------
+
+def test_episode_files_sort_by_their_numbers():
+    names = ["Ep 10.mkv", "Ep 2.mkv", "ep 1.mkv", "S01E10.mkv", "S01E09.mkv", "Pilot².mkv"]
+    assert sorted(names, key=series.natural_key) == [
+        "ep 1.mkv", "Ep 2.mkv", "Ep 10.mkv", "Pilot².mkv", "S01E09.mkv", "S01E10.mkv"]
+
+
+def test_dropped_files_are_numbered_in_the_order_of_their_numbers(series_in_tmp):
+    path = series.create_series("Lupin", "fr", "English")
+    app = _series_page(_english_app())
+    app.file_uploader[0].set_value([("Ep 10.mkv", b"ten", "video/x-matroska"), ("Ep 2.mkv", b"two", "video/x-matroska")])
+    app.run()
+    app = app.button(key="series_add_files").click().run()
+    assert not app.exception
+    assert [e["file"] for e in series.load_series(path)["episodes"]] == ["Ep 2.mkv", "Ep 10.mkv"]
+
+
+def test_the_bible_view_shows_transcript_names_and_other_spellings(series_in_tmp):
+    path = series.create_series("Lupin", "fr", "English")
+    series.write_series_bible(path / "bible.json", {**series.empty_series_bible(), "characters": [
+        {"id": "c1", "label": "Assane", "name": "Hassan", "tgt_name": "Assane",
+         "aliases": [{"src": "Perena", "tgt": "Perenna"}, {"src": "Diop", "tgt": None}]}]})
+    app = _series_page(_english_app())
+    assert not app.exception
+    row = app.dataframe[-1].value.iloc[0]
+    assert row["In the transcript"] == "Hassan" and row["Target name"] == "Assane"
+    assert row["Other spellings"] == "Perena → Perenna, Diop"
