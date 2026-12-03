@@ -1038,7 +1038,7 @@ and the scratchpad file `series_step_keys.json`:
 }
 ```
 
-Run: `.venv/Scripts/python C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/add_ui_keys_new.py C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/series_step_keys.json`
+Run: `.venv/Scripts/python <scratchpad>/add_ui_keys_new.py <scratchpad>/series_step_keys.json`
 
 In `tests/test_ui_translations.py`, add the import `from core.series import FINISH_LABEL, PREPARE_LABEL` below the `core.pipeline` import, and in `_pipeline_labels` after the `labels = {...}` statement add:
 
@@ -1323,7 +1323,7 @@ with
 
 - [ ] **Step 5: Translations**
 
-Write the scratchpad file `series_ui_keys.json` and run `.venv/Scripts/python C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/add_ui_keys_new.py C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/series_ui_keys.json` (script from Task 4):
+Write the scratchpad file `series_ui_keys.json` and run `.venv/Scripts/python <scratchpad>/add_ui_keys_new.py <scratchpad>/series_ui_keys.json` (script from Task 4):
 
 ```json
 {

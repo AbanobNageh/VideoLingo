@@ -1251,7 +1251,7 @@ subprocess.run(["git", "update-index", "--cacheinfo", f"100644,{blob},config.yam
 print("staged", blob)
 ```
 
-Run it from the repo root: `.venv/Scripts/python C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/add_story_config.py`
+Run it from the repo root: `.venv/Scripts/python <scratchpad>/add_story_config.py`
 
 Then verify:
 
@@ -1445,7 +1445,7 @@ Write the scratchpad file `review_keys.json`:
 }
 ```
 
-Run: `.venv/Scripts/python C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/add_ui_keys.py C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/review_keys.json`
+Run: `.venv/Scripts/python <scratchpad>/add_ui_keys.py <scratchpad>/review_keys.json`
 Then `git diff --stat translations/`: expected 7 files, `2 +` each.
 
 - [ ] **Step 5: Cover the new messages in the UI translation test**
@@ -1638,7 +1638,7 @@ Write the scratchpad file `toggle_keys.json`:
 }
 ```
 
-Run: `.venv/Scripts/python C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/add_ui_keys.py C:/Users/TUF/AppData/Local/Temp/claude/D--Projects-VideoLingo/3f783b77-e332-41ac-803b-4d8e73491e75/scratchpad/toggle_keys.json` (the script from Task 6, Step 4).
+Run: `.venv/Scripts/python <scratchpad>/add_ui_keys.py <scratchpad>/toggle_keys.json` (the script from Task 6, Step 4).
 
 - [ ] **Step 4: Run the tests to verify they pass**
 

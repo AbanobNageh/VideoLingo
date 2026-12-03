@@ -156,6 +156,9 @@ cython_debug/
 /series/
 _model_cache/
 
+# YouTube login cookies (youtube.cookies_path)
+cookies.txt
+
 
 # large files
 /ffmpeg.exe

@@ -105,6 +105,6 @@
 
 ### Task 8: check on real data, final review, merge
 
-- [ ] Run the step on a copy of Lupin E01 (`series/Lupin/episodes/E01/output`) in a temporary folder, score against `D:\Projects\VideoLingo-research\speaker-test` keys (c19 ≡ c1); expect ≈ 89% hard / 99% easy at ≈ $0.11. Confirms MP3 works with Gemini through OpenRouter.
+- [ ] Run the step on a copy of Lupin E01 (`series/Lupin/episodes/E01/output`) in a temporary folder, score against the hand-labelled speaker keys (kept outside the repo) (c19 ≡ c1); expect ≈ 89% hard / 99% easy at ≈ $0.11. Confirms MP3 works with Gemini through OpenRouter.
 - [ ] Fresh opus reviewer over the whole branch; fix Critical/Important findings with failing tests first.
 - [ ] Merge `--ff-only` into local main; do not push.
